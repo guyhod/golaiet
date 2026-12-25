@@ -1,6 +1,7 @@
-"""The admin as Guy's control board: open without a login on the Mac, trackers
-written through the same job sync the agent uses, prompts readable per tracker."""
+"""The admin as Guy's control board: behind a login, trackers written through
+the same job sync the agent uses, prompts readable per tracker."""
 import pytest
+from django.contrib.auth import get_user_model
 from django.test import Client
 
 from core.models import Tracker
@@ -13,15 +14,27 @@ def plain_static(settings):
     settings.STORAGES = {"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
 
 
-@pytest.mark.django_db
-def test_the_admin_opens_without_a_login():
-    assert "Site administration" in Client().get("/admin/").content.decode()
-    assert "REPLY_SYSTEM_PROMPT" in Client().get("/admin/prompts/").content.decode()
-
-
-@pytest.mark.django_db
-def test_a_tracker_added_in_the_admin_gets_its_jobs_and_a_bad_subject_is_refused():
+@pytest.fixture
+def operator(db):
     client = Client()
+    client.force_login(get_user_model().objects.create_superuser("operator"))
+    return client
+
+
+@pytest.mark.django_db
+def test_the_admin_sends_a_stranger_to_the_login():
+    for page in ("/admin/", "/admin/prompts/", "/admin/core/tracker/"):
+        response = Client().get(page)
+        assert response.status_code == 302 and response["Location"].startswith("/admin/login/"), page
+
+
+def test_the_admin_opens_for_the_operator(operator):
+    assert "Site administration" in operator.get("/admin/").content.decode()
+    assert "REPLY_SYSTEM_PROMPT" in operator.get("/admin/prompts/").content.decode()
+
+
+def test_a_tracker_added_in_the_admin_gets_its_jobs_and_a_bad_subject_is_refused(operator):
+    client = operator
     fields = {"slug": "ceg", "title": "Constellation", "kind": "stock", "subject": '{"ticker": "ceg", "good_below": 170}',
               "brief": "Nuclear baseload.", "status": "active", "view": "feed", "view_params": "{}", "cadence": "daily"}
     response = client.post("/admin/core/tracker/add/", fields)

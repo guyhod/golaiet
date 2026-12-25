@@ -36,11 +36,14 @@ between Guy's own devices, and what belongs in `.env` is given by name.
   network encrypts, and a proxy that ended TLS would need
   `CSRF_TRUSTED_ORIGINS`, which this code does not set. SSH goes over the
   same network.
-- **The admin has no login**, on Guy's word of 2026-11-24. On the Mac it
-  answered the Mac alone. On the host it is open, to read and to write
-  every row, to every device on the private network. So a machine or a
-  person that is not Guy's is not let onto that network while this stands.
-  The dump's token (section 7) guards the dump and nothing else.
+- **The admin is behind Django's own login**, on Guy's word of 2026-12-25.
+  The user is a row of the database, so it travels in a dump and is set
+  once: `manage.py changepassword guy` on a database that had the open
+  admin (its operator row is there, with no password), `manage.py
+  createsuperuser` on a new one. **The dashboard and the read-only API
+  have no login**: every device that reaches the dashboard's port reads
+  every tracker, alert and the life board. The dump's token (section 7)
+  guards the dump and nothing else.
 
 ### What `.env` holds
 

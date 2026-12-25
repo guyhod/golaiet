@@ -349,7 +349,8 @@ Ports chosen not to collide on the Mac: PostgreSQL 5435, dashboard 8003
 Claude CLI inside, on the plan OAuth token, session store on the
 `claude_state` volume) and `dashboard`. The dashboard is published on the
 machine's own address alone; on a host, the private network's proxy hands
-it on to Guy's devices. The admin has no login.
+it on to Guy's devices. The admin is behind Django's own login; the
+dashboard and the read-only API have none.
 
 The vault is mounted into `scheduler` alone, at `/vault` (`VAULT_HOST_DIR`
 in `.env`; unset, an empty folder), for `add_note` and nothing else. The
