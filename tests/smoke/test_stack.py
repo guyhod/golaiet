@@ -15,7 +15,9 @@ FIRST_EVENT_SEC = 5
 
 @pytest.fixture(scope="module")
 def http():
-    with httpx.Client(base_url=BASE, timeout=10) as client:
+    # A stack behind Cloudflare Access answers its login page to anyone without its service token.
+    access = {"CF-Access-Client-Id": os.environ.get("CF_ACCESS_CLIENT_ID", ""), "CF-Access-Client-Secret": os.environ.get("CF_ACCESS_CLIENT_SECRET", "")}
+    with httpx.Client(base_url=BASE, timeout=10, headers=access if all(access.values()) else None) as client:
         yield client
 
 

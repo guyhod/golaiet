@@ -150,7 +150,8 @@ came_up() {
     on_host "docker compose up -d --wait" < /dev/null \
         && on_host "docker compose ps --status running --services | grep -qx scheduler" < /dev/null \
         && on_host "docker compose logs scheduler | grep -q 'scheduler starting'" < /dev/null \
-        && SMOKE_URL="$address" "$PY" -m pytest -m smoke tests/smoke
+        && SMOKE_URL="$address" CF_ACCESS_CLIENT_ID="$(setting CF_ACCESS_CLIENT_ID)" CF_ACCESS_CLIENT_SECRET="$(setting CF_ACCESS_CLIENT_SECRET)" \
+            "$PY" -m pytest -m smoke tests/smoke
 }
 if ! came_up; then
     # Not `./deploy.sh <before>`: it begins by asking the scheduler, which is what is down.

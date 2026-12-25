@@ -31,11 +31,9 @@ between Guy's own devices, and what belongs in `.env` is given by name.
   called back. Nothing listens to the internet.
 - **The dashboard answers the host's own address alone** (`127.0.0.1:8003`
   in `docker-compose.yml`), and that is not a setting. Other devices reach
-  it because the private network's own proxy, on the host, hands that port
-  on to the network. They use plain HTTP on the host's private name: the
-  network encrypts, and a proxy that ended TLS would need
-  `CSRF_TRUSTED_ORIGINS`, which this code does not set. SSH goes over the
-  same network.
+  it through the Cloudflare tunnel, below. By hand from the Mac, an SSH
+  tunnel does the same: `ssh -L 8003:127.0.0.1:8003 <the host's alias>`,
+  then `http://127.0.0.1:8003/`.
 - **The admin is behind Django's own login**, on Guy's word of 2026-12-25.
   The user is a row of the database, so it travels in a dump and is set
   once: `manage.py changepassword guy` on a database that had the open
@@ -62,7 +60,33 @@ same names with a line on each.
 | `DUMP_TOKEN` | the secret both machines of a copy hold, 32 characters or more (section 7) |
 | `HEARTBEAT_PING_URL` | the outside address the heartbeat calls (section 6). A secret |
 | `VAULT_HOST_DIR` | not set on the host: the vault does not move, and `add_note` stays off there |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | on the host: the tunnel's HTTPS address, so the admin's login form is accepted there |
+| `COMPOSE_PROFILES`, `TUNNEL_TOKEN` | on the host only: `tunnel`, and the tunnel's token (below) |
 | `DEPLOY_SSH`, `DEPLOY_DIR`, `DEPLOY_URL` | on the Mac only: where `deploy.sh` finds the host (section 4) |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | on the Mac only: the Access service token the smoke sends when `DEPLOY_URL` is behind Access |
+
+The two files differ, and each is edited where it lives: the host's is
+never a copy of the Mac's. The Mac's has no bot token and no tunnel token,
+since either would make it a second live system.
+
+### Reaching it from outside
+
+The `tunnel` service of the compose file runs `cloudflared`, which opens a
+connection out to Cloudflare; Cloudflare serves the public name over it.
+No port is opened on the router, and the home address may change. It runs
+only where `.env` says `COMPOSE_PROFILES=tunnel`, which is the host alone.
+
+In Cloudflare's dashboard, once: a tunnel (its token goes into the host's
+`.env`); a public hostname on it, of type HTTP, to `dashboard:80`, the
+dashboard's name inside the stack; and an Access application on that
+hostname that lets in Guy's own email alone, since the dashboard and the
+read-only API have no login of their own. The admin's login is the second
+lock. For `deploy.sh`'s smoke, an Access service token, allowed by a
+policy of its own, with its two values in the Mac's `.env`.
+
+On the host, `.env` also names the public name in `DJANGO_ALLOWED_HOSTS`
+and, with `https://`, in `DJANGO_CSRF_TRUSTED_ORIGINS`. The public name is
+in no file of the repo.
 
 ### Running a command where there is no virtualenv
 

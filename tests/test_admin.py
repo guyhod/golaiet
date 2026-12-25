@@ -57,3 +57,24 @@ def test_a_tracker_added_in_the_admin_gets_its_jobs_and_a_bad_subject_is_refused
 
     assert client.post(f"/admin/core/tracker/{tracker.pk}/delete/", {"post": "yes"}).status_code == 302
     assert not Tracker.objects.filter(slug="ceg").exists() and not Job.objects.filter(name="collect:ceg").exists()
+
+
+@pytest.mark.django_db
+def test_the_login_posted_from_the_outside_address_needs_that_address_trusted(settings):
+    """Behind the tunnel the browser posts from https://<the public name>, and the request reaches Django
+    over plain HTTP: Django refuses that as a forgery unless the address is in CSRF_TRUSTED_ORIGINS."""
+    get_user_model().objects.create_superuser("operator", password="a long password")
+    settings.ALLOWED_HOSTS = ["dashboard.example"]
+
+    def log_in():
+        client = Client(enforce_csrf_checks=True, HTTP_HOST="dashboard.example")
+        client.get("/admin/login/")
+        token = client.cookies["csrftoken"].value
+        return client.post("/admin/login/", {"username": "operator", "password": "a long password", "csrfmiddlewaretoken": token,
+                                             "next": "/admin/"}, HTTP_ORIGIN="https://dashboard.example")
+
+    settings.CSRF_TRUSTED_ORIGINS = []
+    assert log_in().status_code == 403
+    settings.CSRF_TRUSTED_ORIGINS = ["https://dashboard.example"]
+    response = log_in()
+    assert response.status_code == 302 and response["Location"] == "/admin/"
