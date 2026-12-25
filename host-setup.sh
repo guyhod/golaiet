@@ -1,5 +1,5 @@
 #!/bin/bash
-# Make a new Debian machine ready to run the stack: Docker with the compose plugin, git, a clone of the
+# Make a new Debian machine ready to run the stack: Docker with the compose plugin, git, cloudflared, a clone of the
 # repo, and the folder the dumps go to. Run on the host, as the user who will own the stack and who can
 # sudo. The host has no clone yet, so the Mac sends the script over SSH:
 #
@@ -58,6 +58,20 @@ fi
 
 command -v git >/dev/null || sudo apt-get install -y -q git
 
+# The tunnel to Cloudflare is the machine's, not the stack's: it carries SSH too. Only the package
+# here; the service needs the tunnel's token, which this script must not see (docs/ops/HOST.md).
+if command -v cloudflared >/dev/null; then
+    echo "cloudflared is here: $(cloudflared --version)"
+else
+    sudo install -m 0755 -d /usr/share/keyrings
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+    echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
+        | sudo tee /etc/apt/sources.list.d/cloudflared.list >/dev/null
+    sudo apt-get update -q
+    sudo apt-get install -y -q cloudflared
+    echo "Installed: $(cloudflared --version)"
+fi
+
 if [ -d "$folder/.git" ]; then
     echo "The working copy is here: $folder at $(git -C "$folder" rev-parse --short HEAD)"
 else
@@ -70,5 +84,6 @@ mkdir -p "$backups"
 chmod 700 "$backups"
 
 echo
-echo "Ready. Next, in $folder: write .env, then section 2 of docs/ops/HOST.md."
+echo "Ready. Next, in $folder: write .env, then section 2 of docs/ops/HOST.md;"
+echo "and once, the tunnel's service: sudo cloudflared service install <the token>."
 echo "Dumps go to $backups unless .env sets BACKUP_HOST_DIR."

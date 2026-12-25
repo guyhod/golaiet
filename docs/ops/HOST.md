@@ -61,24 +61,29 @@ same names with a line on each.
 | `HEARTBEAT_PING_URL` | the outside address the heartbeat calls (section 6). A secret |
 | `VAULT_HOST_DIR` | not set on the host: the vault does not move, and `add_note` stays off there |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | on the host: the tunnel's HTTPS address, so the admin's login form is accepted there |
-| `COMPOSE_PROFILES`, `TUNNEL_TOKEN` | on the host only: `tunnel`, and the tunnel's token (below) |
 | `DEPLOY_SSH`, `DEPLOY_DIR`, `DEPLOY_URL` | on the Mac only: where `deploy.sh` finds the host (section 4) |
 | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | on the Mac only: the Access service token the smoke sends when `DEPLOY_URL` is behind Access |
 
 The two files differ, and each is edited where it lives: the host's is
-never a copy of the Mac's. The Mac's has no bot token and no tunnel token,
-since either would make it a second live system.
+never a copy of the Mac's. The Mac's has no bot token, since it would make
+it a second live system.
 
 ### Reaching it from outside
 
-The `tunnel` service of the compose file runs `cloudflared`, which opens a
-connection out to Cloudflare; Cloudflare serves the public name over it.
-No port is opened on the router, and the home address may change. It runs
-only where `.env` says `COMPOSE_PROFILES=tunnel`, which is the host alone.
+`cloudflared`, a service of the host's own (systemd), opens a connection out
+to Cloudflare; Cloudflare serves the public names over it. No port is opened
+on the router, and the home address may change. It is the machine's and not
+the stack's: it carries SSH too, and in the stack a `docker compose down`
+would cut the SSH it was typed in, with no way back in from outside.
+`host-setup.sh` installs the package; the service is installed once, with
+the tunnel's token from its page in Cloudflare's dashboard:
+`sudo cloudflared service install <the token>`. The token lives in that
+service and in no `.env`. On the host alone: two machines with one token
+are served as one site, and visitors go to either.
 
-In Cloudflare's dashboard, once: a tunnel (its token goes into the host's
-`.env`); a public hostname on it, of type HTTP, to `dashboard:80`, the
-dashboard's name inside the stack; and an Access application on that
+In Cloudflare's dashboard, once: a tunnel; on it a public hostname of type
+HTTP to `localhost:8003`, the dashboard's port; one of type SSH to
+`localhost:22`; and an Access application on the first
 hostname that lets in Guy's own email alone, since the dashboard and the
 read-only API have no login of their own. The admin's login is the second
 lock. For `deploy.sh`'s smoke, an Access service token, allowed by a
@@ -87,6 +92,19 @@ policy of its own, with its two values in the Mac's `.env`.
 On the host, `.env` also names the public name in `DJANGO_ALLOWED_HOSTS`
 and, with `https://`, in `DJANGO_CSRF_TRUSTED_ORIGINS`. The public name is
 in no file of the repo.
+
+SSH over the tunnel reaches the host's own login, so the host takes keys
+alone (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). The Mac
+reaches it through `cloudflared` too, in `~/.ssh/config`:
+
+```
+Host <the host's alias>
+  HostName <the SSH public name>
+  ProxyCommand cloudflared access ssh --hostname %h
+```
+
+`deploy.sh` goes by the alias and sees no difference. A second alias to the
+private name is the way in at home when Cloudflare is down.
 
 ### Running a command where there is no virtualenv
 

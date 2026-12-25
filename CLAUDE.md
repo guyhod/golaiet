@@ -127,5 +127,5 @@ tests/       pytest-django; smoke/ (against a running stack), e2e/ (the fakes be
              what only the built image and a running stack can show, run inside the end-to-end stack's scheduler)
 docs/        the planning documents; ops/HOST.md (the machine the stack runs on: moving to it, deploying, backups, copies)
 deploy.sh    on the Mac: bring the host to origin/main (make deploy); the host's alias, folder and address come from .env
-host-setup.sh  sent to a new Debian host over SSH: Docker with compose, git, the clone, the backup folder
+host-setup.sh  sent to a new Debian host over SSH: Docker with compose, git, cloudflared, the clone, the backup folder
 ```

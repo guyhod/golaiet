@@ -5,8 +5,8 @@
 # on the machine, its own address only: 5435 Postgres (on the Mac 5432 is the
 # organism's, 5433 the investment engine's, 5434 the conflict map's), 8003
 # dashboard; Django is reached only through it. Nothing here listens to any
-# other address. On the host the tunnel service carries the dashboard out to
-# Cloudflare over a connection it opens itself: no port is opened anywhere.
+# other address. On the host a Cloudflare tunnel, a service of the machine and
+# not of this stack, carries port 8003 out (docs/ops/HOST.md).
 x-app: &app
   build: .
   env_file: .env
@@ -91,21 +91,6 @@ services:
       - "127.0.0.1:8003:80"
     depends_on:
       - web
-
-  # The dashboard to Cloudflare, by an outgoing connection: the public name and
-  # its login (Cloudflare Access) are set in Cloudflare's dashboard, the token
-  # in .env. Only where COMPOSE_PROFILES in .env names it, which is the host
-  # alone: the same token on two machines makes Cloudflare serve them as one site.
-  tunnel:
-    image: cloudflare/cloudflared:2026.12.2
-    container_name: golaiet-tunnel
-    restart: always
-    profiles: [tunnel]
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
-    depends_on:
-      - dashboard
 
 volumes:
   pgdata:
