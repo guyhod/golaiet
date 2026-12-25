@@ -85,6 +85,13 @@ name.
 
 ## 2. Raising a host from nothing
 
+On a new Debian machine, `host-setup.sh` does section 1 and the clone, and
+nothing else. From the Mac, as the user who will own the stack there:
+
+```bash
+ssh <the host's alias> "bash -s -- <the repo's HTTPS address>" < host-setup.sh
+```
+
 **From a clone and an empty database**, for a stack with no history:
 
 ```bash
