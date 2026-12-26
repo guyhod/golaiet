@@ -21,6 +21,9 @@ case "$*" in
     *"backup_db"*) cat "$STAND_IN/backup"; exit "$(cat "$STAND_IN/backup-exit")" ;;
     *"docker compose build"*) exit "$(cat "$STAND_IN/build-exit")" ;;
     *"up -d --wait"*) exit "$(cat "$STAND_IN/up-exit")" ;;
+    # The scheduler's line is missing from its log for as many looks as the file says.
+    *"logs scheduler"*) late="$(cat "$STAND_IN/log-late")"; [ "$late" -le 0 ] && exit 0
+        echo $((late - 1)) > "$STAND_IN/log-late"; exit 1 ;;
     *"rev-parse HEAD"*|*"rev-parse --short HEAD"*) echo %s ;;
 esac
 """ % BEFORE
@@ -45,19 +48,24 @@ echo "smoke SMOKE_URL=$SMOKE_URL $*" >> "$STAND_IN/asked"
 exit "$(cat "$STAND_IN/smoke-exit")"
 """
 
+SLEEP = """#!/bin/sh
+echo "sleep $*" >> "$STAND_IN/slept"
+"""
+
 
 @pytest.fixture
 def host(tmp_path):
     """A host that is ready: nothing running, the database at the commit's migrations, everything answering.
     A test changes a file to change what the stand-ins say."""
-    for name, script in (("ssh", SSH), ("git", GIT), ("python", SMOKE)):
+    for name, script in (("ssh", SSH), ("git", GIT), ("python", SMOKE), ("sleep", SLEEP)):
         (tmp_path / name).write_text(script)
         (tmp_path / name).chmod(0o755)
     for name, said in {"branch": "main\n", "changes": "", "head": COMMIT + "\n", "known": "", "ancestor-exit": "0",
                        "tree": "core/migrations/0001_initial.py\ncore/migrations/0002_initial.py\ncore/models.py\nchat/migrations/0001_initial.py\n",
                        "state": "6 objects imported automatically.\napplied core 0001_initial\napplied core 0002_initial\napplied chat 0001_initial\napplied auth 0001_initial\n",
                        "state-exit": "0", "backup": "/backups/backup-2031-03-01T101500Z.dump  65000 bytes\nmigrations: core 0002_initial\ncore_tracker 4\n",
-                       "backup-exit": "0", "build-exit": "0", "up-exit": "0", "smoke-exit": "0", "asked": ""}.items():
+                       "backup-exit": "0", "build-exit": "0", "up-exit": "0", "log-late": "0", "smoke-exit": "0",
+                       "asked": "", "slept": ""}.items():
         (tmp_path / name).write_text(said)
     return tmp_path
 
@@ -176,6 +184,20 @@ def test_going_back_is_the_same_command_with_a_commit_and_is_refused_across_a_mi
     (host / "ancestor-exit").write_text("1")
     code, said, _ = deploy(host, "ea111e0", "--yes")
     assert code == 1 and "is not in origin/main's history" in said
+
+
+def test_a_scheduler_that_writes_its_line_late_is_waited_for_and_one_that_never_does_is_not_up(host):
+    (host / "log-late").write_text("2")
+    code, said, asked = deploy(host, "--yes")
+    assert code == 0, said
+    assert sum("logs scheduler" in line for line in asked) == 3 and (host / "slept").read_text() == "sleep 2\n" * 2
+    assert any(line.startswith("smoke ") for line in asked)
+
+    (host / "log-late").write_text("99")
+    (host / "asked").write_text("")
+    code, said, asked = deploy(host, "--yes")
+    assert code == 1 and "did not come up whole on c0ffee0" in said
+    assert sum("logs scheduler" in line for line in asked) == 15 and not any(line.startswith("smoke ") for line in asked)
 
 
 @pytest.mark.parametrize("file", ["up-exit", "smoke-exit"])

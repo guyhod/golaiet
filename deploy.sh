@@ -146,10 +146,20 @@ fi
 dump_file="$(printf '%s\n' "$dump" | sed -n 's/^\(.*\.dump\)  [0-9]* bytes$/\1/p' | head -1)"
 echo "The dump from before: $dump_file (the scheduler container's path; the host's backup folder holds it)."
 
+# The scheduler has no healthcheck, so `up --wait` returns once its container runs, not once it has
+# started. On 2026-12-26 the host's scheduler wrote its line 1.5 s after its container started, this
+# check had already read the log, and a deploy that had worked was reported as not up.
+scheduler_started() {
+    for _ in $(seq 15); do
+        on_host "docker compose logs scheduler | grep -q 'scheduler starting'" < /dev/null && return 0
+        sleep 2
+    done
+    return 1
+}
 came_up() {
     on_host "docker compose up -d --wait" < /dev/null \
         && on_host "docker compose ps --status running --services | grep -qx scheduler" < /dev/null \
-        && on_host "docker compose logs scheduler | grep -q 'scheduler starting'" < /dev/null \
+        && scheduler_started \
         && SMOKE_URL="$address" CF_ACCESS_CLIENT_ID="$(setting CF_ACCESS_CLIENT_ID)" CF_ACCESS_CLIENT_SECRET="$(setting CF_ACCESS_CLIENT_SECRET)" \
             "$PY" -m pytest -m smoke tests/smoke
 }
