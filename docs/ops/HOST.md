@@ -1,17 +1,17 @@
 # The host
 
 Where the stack runs, how it gets there, and how it is looked after. Written
-2026-11-24. **On that day the stack still runs on the Mac and the move has
-not happened**: everything below about a host other than the Mac is built
-and tested in this repo and has never met a real machine. What that leaves
-unproven is gathered at the end, as a list to work through on the first
-night.
+2026-11-24, before the move. **The stack moved on 2026-12-25**, by file
+(section 3), to a Raspberry Pi 5 with 8 GB (arm64, Debian 12) booting from
+a USB SSD, on the home network. What the move proved, and what it still
+leaves unproven, is in section 10.
 
-After the move the Mac is where the code is developed and tested, and its
-database is a marked copy. The host runs only what `origin/main` holds, and
-nobody edits code on it.
+The Mac is where the code is developed and tested, and its database is a
+marked copy. The host runs only what `origin/main` holds, and nobody edits
+code on it.
 
-This file names no provider, no machine and no address: the repo is public.
+This file names no provider, no machine by its name and no address: the
+repo is public.
 "The host" is the always-on machine, "the private network" is the network
 between Guy's own devices, and what belongs in `.env` is given by name.
 
@@ -165,7 +165,8 @@ there are left alone.
 
 ## 3. The night of the move
 
-The Mac is the source and the host is where the stack will run. There are
+Done on 2026-12-25, by file; kept for the next move. The Mac is the source
+and the host is where the stack will run. There are
 two ways to carry the database, then one ending for both. Read the whole
 section before the first step, and section 10 before the night.
 
@@ -466,8 +467,23 @@ token wins, so nothing is billed to the API.
 ## 10. Not proven until there is a host
 
 Everything here was tested with stand-ins, or inside the end-to-end stack
-on one machine and one Postgres. To be worked through on the first night,
-before anything depends on it:
+on one machine and one Postgres, before the move. The move of 2026-12-25
+went by file and settled these:
+
+- **Proven** (item 4) the image builds and runs on the host's processor,
+  arm64; (item 9) the session store carried between the two volumes, the
+  sessions' files there on the host; a pull by file with `--takeover`, every
+  table's count equal to the dump's; the Mac's database pulled back as a
+  marked copy; Telegram answered from the host.
+- **Not needed that night**: items 1 to 3. Nothing went by address, and
+  the dashboard leaves the host through the tunnel (section 1, "Reaching it
+  from outside"), not through the private network.
+- **Changed by what happened**: the tunnel first ran in the stack and now
+  runs as the host's own service, since it carries SSH and `docker compose
+  down` would have cut it.
+
+The rest of the list stands, to be worked through before anything depends
+on it:
 
 1. **The private network's proxy** hands the dashboard on with no change to
    the compose file.

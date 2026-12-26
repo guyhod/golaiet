@@ -336,11 +336,12 @@ that, and the scheduler bounds parallelism anyway.
 
 ## 8. Deployment
 
-One compose stack, on one machine. Since 2026-10-10 that machine has been
-the Mac, and on 2026-11-24 it still is; Guy has decided to move it to an
-always-on host, and everything for that is built (`docs/ops/HOST.md`) and
-has not yet met a host. After the move the Mac is where the code is
-developed, and its database is a marked copy.
+One compose stack, on one machine. From 2026-10-10 that machine was the
+Mac; since 2026-12-25 it is an always-on host, a Raspberry Pi 5 (arm64,
+Debian) on the home network (`docs/ops/HOST.md`). The Mac is where the
+code is developed, and its database is a marked copy. From outside, a
+Cloudflare tunnel, a service of the host and not of the stack, carries the
+dashboard and SSH; nothing listens on the internet.
 
 Ports chosen not to collide on the Mac: PostgreSQL 5435, dashboard 8003
 (Django behind it), Vite dev 5174 (Organism uses 5432; investment_engine

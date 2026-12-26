@@ -68,13 +68,14 @@ unset DB_NAME
 docker exec golaiet-db sh -c 'dropdb -U "$POSTGRES_USER" golaiet_scratch'
 ```
 
-**Where it runs.** On the Mac, since 2026-10-10 and still on 2026-11-24.
-Guy has decided to move the running stack to an always-on host; what that
-takes is built and has not yet met a host. After the move the Mac is where
-the code is developed, and its database is a marked copy on which no
-scheduler starts. [docs/ops/HOST.md](docs/ops/HOST.md) is the whole of it:
-what a host needs, the night of the move, a deploy and going back, and
-what is not proven until there is a host.
+**Where it runs.** On an always-on host, a Raspberry Pi 5 on the home
+network, since 2026-12-25; on the Mac from 2026-10-10 until then. The Mac
+is where the code is developed, and its database is a marked copy on which
+no scheduler starts. The host runs what `origin/main` holds, brought there
+by `./deploy.sh` from the Mac, and is reached from outside through a
+Cloudflare tunnel. [docs/ops/HOST.md](docs/ops/HOST.md) is the whole of it:
+what a host needs, the move, a deploy and going back, and what is still
+not proven.
 
 **Backups.** A job of the stack, `backup`, dumps the database every night
 into the folder `BACKUP_HOST_DIR` names (`~/Backups/golaiet` when unset),
