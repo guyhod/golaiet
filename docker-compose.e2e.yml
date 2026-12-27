@@ -41,7 +41,8 @@ services:
     container_name: golaiet-e2e-door
     restart: "no"
     environment:
-      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,dashboard
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,door
+    ports: !reset []
 
   dashboard:
     container_name: golaiet-e2e-dashboard

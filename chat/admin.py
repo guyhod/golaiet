@@ -5,7 +5,7 @@ from .models import Conversation, Message, Peer
 
 @admin.register(Peer)
 class PeerAdmin(admin.ModelAdmin):
-    list_display = ("name", "enabled", "may_record", "sees_life", "last_seen_at", "created_at")
+    list_display = ("name", "enabled", "may_record", "sees_life", "speaks_for_guy", "last_seen_at", "created_at")
     readonly_fields = ("last_seen_at", "created_at")
 
     def has_add_permission(self, request):

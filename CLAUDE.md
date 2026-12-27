@@ -36,7 +36,7 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   module under `core/kinds/` plus a view.
 - **The tool server never talks to Telegram.** Alerts a session raises are
   rows; the flow delivers them after the CLI has exited (`chat/alerts.py`).
-- **An agent's word is not Guy's.** What another agent's session may reach is
+- **An agent's word is not Guy's**, except the one marked `speaks_for_guy`. What another agent's session may reach is
   decided by its row (`Peer`), in `agent/flows/peer_reply.py` and in
   `_trackers()` of `agent/tools.py`, never by the prompt alone. A tool that
   reads trackers goes through `_trackers()`.

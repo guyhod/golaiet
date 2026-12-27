@@ -1,6 +1,6 @@
 """Another agent's conversation through the whole running stack, run inside the end-to-end stack's
 scheduler container (`python -m tests.e2e.peers_check`): a token is made, a message goes in by the
-dashboard's nginx and the door, the scheduler hears of it at once and answers it with the (fake) CLI,
+door, the scheduler hears of it at once and answers it with the (fake) CLI,
 and the reply waits until the agent collects it. PEERS_CHECK_URL names another address."""
 import json
 import os
@@ -17,7 +17,7 @@ from django.core.management import call_command  # noqa: E402
 
 from chat.peers import LOOK_AGAIN_SEC  # noqa: E402
 
-ADDRESS = os.environ.get("PEERS_CHECK_URL", "http://dashboard/mcp")
+ADDRESS = os.environ.get("PEERS_CHECK_URL", "http://door:8004/mcp")
 
 
 def call(token: str, tool: str, **arguments) -> dict:

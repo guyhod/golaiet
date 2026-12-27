@@ -19,12 +19,13 @@ from django.core.management.base import CommandError
 from django.db import connection
 
 from agent import tools
-from agent.flows import peer_reply
+from agent.flows import brief, peer_reply, reply
 from agent.runner import AgentResult
-from chat import peers, telegram
+from chat import alerts, peers, telegram
 from chat.models import Conversation, Message, Peer
 from core import standing
-from core.models import Tracker
+from core.models import Alert, Tracker
+from scheduler.dispatcher import execute_job
 from scheduler.models import Job, JobRun
 
 MANAGE = Path(__file__).resolve().parent.parent / "manage.py"
@@ -88,10 +89,10 @@ def test_each_agent_has_a_conversation_and_collects_its_own_replies_once(session
     peers.receive(laptop, "Hello")
     assert peers.collect(robot) == {"messages": [], "still_being_answered": 1}
     answer_all()
-    [reply] = peers.collect(robot)["messages"]
-    assert reply["text"] == "Heard: Any news?" and reply["answers_message_id"] == first["message_id"]
+    [heard] = peers.collect(robot)["messages"]
+    assert heard["text"] == "Heard: Any news?" and heard["answers_message_id"] == first["message_id"]
     assert peers.collect(robot) == {"messages": [], "still_being_answered": 0}
-    assert peers.collect(robot, again=1)["messages"] == [reply]
+    assert peers.collect(robot, again=1)["messages"] == [heard]
     assert [message["text"] for message in peers.collect(laptop)["messages"]] == ["Heard: Hello"]
     assert Conversation.objects.count() == 2 and not Message.objects.filter(telegram_message_id__isnull=False).exists()
     asked = session[0]
@@ -102,19 +103,15 @@ def test_each_agent_has_a_conversation_and_collects_its_own_replies_once(session
 
 
 @pytest.mark.django_db
-def test_what_is_refused_is_not_stored(monkeypatch):
+def test_what_is_refused_is_not_stored():
     robot = peer()
     for text, why in (("  ", "no text"), ("x" * (peers.LONGEST_TEXT + 1), "the most is")):
         with pytest.raises(ValueError, match=why):
             peers.receive(robot, text)
-    monkeypatch.setattr(peers, "MOST_PER_HOUR", 2)
-    peers.receive(robot, "1"), peers.receive(robot, "2")
-    with pytest.raises(ValueError, match="within the hour"):
-        peers.receive(robot, "3")
     standing.mark_as_copy("elsewhere", "2031-03-01")
     with pytest.raises(ValueError, match="is a copy"):
-        peers.receive(robot, "4")
-    assert Message.objects.count() == 2
+        peers.receive(robot, "Hello")
+    assert not Message.objects.exists()
 
 
 # ---------------- what an agent's session may reach ----------------
@@ -153,6 +150,77 @@ def test_guys_life_does_not_exist_for_an_agent_that_was_not_given_it(tracker, mo
         tools.create_tracker("walk", "Walking", "practice", {"color": "red", "started": "2031-03-01"}, "Any walk.")
     as_agent("trusted", sees_life=True)
     assert len(tools.list_trackers()) == 2 and tools.get_tracker("stretch")["title"] == "Stretching"
+
+
+# ---------------- Golaiet writes first, and the agent Guy talks through ----------------
+
+@pytest.mark.django_db
+def test_golaiet_writes_to_an_agent_and_the_session_that_hears_the_answer_knows_what_was_asked(session, monkeypatch):
+    robot = peer()
+    with pytest.raises(ValueError, match="the ones known: robot"):
+        tools.message_agent("rowbot", "Hello")
+    tools.message_agent("robot", "Is the battery full?")
+    [asked] = peers.collect(robot)["messages"]
+    assert asked["text"] == "Is the battery full?" and asked["answers_message_id"] is None
+    sent = peers.receive(robot, "Yes")
+    answer_all()
+    assert "you wrote to it on your own:\n<<<\nIs the battery full?\n>>>]\nYes" in session[0]["prompt"]
+    peers.receive(robot, "Anything else?")
+    answer_all()
+    assert "on your own" not in session[1]["prompt"], "it was told once"
+    monkeypatch.setenv("GOLAIET_MESSAGE_ID", str(sent["message_id"]))
+    with pytest.raises(ValueError, match="the ones known: none"):
+        tools.message_agent("robot", "Its reply reaches it anyway")
+
+
+@pytest.mark.django_db
+def test_the_agent_guy_talks_through_reaches_what_his_own_conversation_does(session, monkeypatch):
+    Conversation.objects.create(chat_id="6307", conventions="- Distances are in kilometres.")
+    tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01"}, "Ten minutes count.")
+    secretary = peer("secretary", speaks_for_guy=True)
+    sent = peers.receive(secretary, "Guy says: stretched this morning")
+    answer_all()
+    [call] = session
+    assert call["allowed_tools"] == reply.ALLOWED_TOOLS and call["tools"] == reply.TOOLS
+    assert "he talks through an agent" in call["system_prompt"] and "- Distances are in kilometres.]\nGuy says" in call["prompt"]
+    monkeypatch.setenv("GOLAIET_MESSAGE_ID", str(sent["message_id"]))
+    assert tools.get_tracker("stretch")["title"] == "Stretching"
+    with pytest.raises(CommandError, match="already speaks for Guy"):
+        add("second", speaks_for_guy=True)
+
+
+@pytest.mark.django_db
+def test_alerts_and_failure_notices_reach_guys_agent_and_a_copy_tells_nobody(tracker, monkeypatch):
+    secretary, robot = peer("secretary", speaks_for_guy=True), peer("robot")
+    monkeypatch.setattr(telegram, "send", lambda text, **kw: None)
+    alert = Alert.objects.create(tracker=tracker, text="VRAM: quiet → watch.")
+    assert alerts._send(Alert.objects.all()) == 1 and alerts._send(Alert.objects.all()) == 0
+    alert.refresh_from_db()
+    assert alert.delivered_at and alert.delivery_error == ""
+    execute_job(Job.objects.create(name="broken", kind="collect", target="no.such.flow"))
+    told = [message["text"] for message in peers.collect(secretary)["messages"]]
+    assert told[0] == "🔔 VRAM: quiet → watch." and told[1].startswith("⚠️ broken failed")
+    assert peers.collect(robot)["messages"] == []
+    standing.mark_as_copy("elsewhere", "2031-03-01")
+    assert peers.tell_guys_agent("Hello") is None
+
+
+@pytest.mark.django_db
+def test_the_friday_brief_goes_to_guys_agent_and_one_that_was_not_collected_is_not_judged(monkeypatch):
+    secretary = peer("secretary", speaks_for_guy=True)
+    tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01"}, "Ten minutes count.")
+    monkeypatch.setattr(telegram, "send", lambda text, **kw: pytest.fail("Guy talks through his agent"))
+    prompts = []
+    monkeypatch.setattr(brief.ClaudeRunner, "run", lambda self, prompt, **kw: prompts.append(prompt) or AgentResult(
+        text="1. Stretch more?\nANSWERED: no", session_id=SESSION))
+    job = Job.objects.create(name="brief", kind="digest", target="agent.flows.brief.run")
+    assert "left with the agent" in execute_job(job).summary
+    execute_job(job)
+    assert "No brief was delivered before this one" in prompts[1]
+    assert [message["text"] for message in peers.collect(secretary)["messages"]] == ["1. Stretch more?"] * 2
+    peers.receive(secretary, "Guy says: yes, more")
+    execute_job(job)
+    assert "yes, more" in prompts[2]
 
 
 # ---------------- when it goes wrong ----------------

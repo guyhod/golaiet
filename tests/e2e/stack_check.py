@@ -167,7 +167,7 @@ def check_the_pull() -> None:
     manage(TARGET, "shell", "-c", OWN_MESSAGE)
     assert inside(TARGET, MESSAGES) == [("written on the target", False)]
     said = manage(TARGET, "pull_db", str(older), "--replace")
-    assert "applied before the swap: chat 0003_message_sent_at, chat 0004_conversation_conventions, chat 0005_peers." in said and "This is a COPY" in said
+    assert "applied before the swap: chat 0003_message_sent_at, chat 0004_conversation_conventions, chat 0005_peers, chat 0006_guys_agent." in said and "This is a COPY" in said
     assert inside(TARGET, MESSAGES) == [("from before the field", True)], "the migration wrote in the new database"
     assert inside(databases(f"{TARGET}_before_")[-1], MESSAGES) == [("written on the target", False)], "and not in the one replaced"
     print("pull: a dump older than the code is migrated before the swap, rows included, and the replaced database is untouched")

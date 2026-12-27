@@ -172,8 +172,9 @@ Exit test:
 2. Two agents and Telegram are answered at the same time, and none sees another's messages.
 3. An agent without `sees_life` asks about a practice and learns nothing.
 
-Not in it: Golaiet writing to an agent first (it only answers), and an
-answer pushed to the agent (it collects).
+4. Guy tells his agent about a practice; it is recorded as his, and an alert raised meanwhile comes back through the agent.
+
+Not in it: a message pushed to the agent (it collects).
 
 ## After Phase 5: the direction (not yet a phase)
 

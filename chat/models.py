@@ -7,8 +7,8 @@ from django.utils import timezone
 
 class Peer(models.Model):
     """Another agent that talks to Golaiet through the door (chat/door.py). Its token is what
-    says who it is, and the two permissions say what its messages may reach: both are off until
-    Guy turns them on, since an agent's word is not his."""
+    says who it is, and its permissions say what its messages may reach: all are off until
+    Guy turns them on, since an agent's word is not his. One agent may be the one he talks through."""
     name = models.SlugField(max_length=40, unique=True)
     about = models.TextField(blank=True, help_text="Who this agent is, in a sentence. Golaiet reads it with every message.")
     # Only the hash is kept: a dump of this database opens nobody's door.
@@ -18,14 +18,25 @@ class Peer(models.Model):
                                                               "new and changed trackers, alerts. Off: questions only.")
     sees_life = models.BooleanField(default=False, help_text="Its session sees Guy's life trackers (practices and campaigns). "
                                                              "Off: they do not exist for it.")
+    speaks_for_guy = models.BooleanField(default=False, help_text="Guy talks with Golaiet through this agent: it brings his words, "
+                                         "reaches everything his own conversation does, and gets the alerts and the "
+                                         "Friday brief. One agent at most.")
     last_seen_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["speaks_for_guy"], condition=models.Q(speaks_for_guy=True),
+                                               name="one_agent_speaks_for_guy",
+                                               violation_error_message="Another agent already speaks for Guy: turn that off first.")]
 
     def __str__(self):
         return self.name
+
+    @classmethod
+    def guys(cls) -> "Peer | None":
+        """The agent Guy talks through, if there is one."""
+        return cls.objects.filter(speaks_for_guy=True, enabled=True).first()
 
 
 class Conversation(models.Model):

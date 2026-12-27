@@ -22,7 +22,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from . import peers
 from .models import Peer
 
-INSTRUCTIONS = """Golaiet is Guy's tracking agent: it follows subjects, countries and stocks for him and records what it finds. You talk with it in messages, in a conversation of your own that it remembers. send_message wakes it, and its answer takes from a few seconds to a few minutes. read_messages hands you every answer that waits for you."""
+INSTRUCTIONS = """Golaiet is Guy's tracking agent: it follows subjects, countries and stocks for him and records what it finds. You talk with it in messages, in a conversation of your own that it remembers. send_message wakes it, and its answer takes from a few seconds to a few minutes. read_messages hands you every message that waits for you: its answers, and what it wrote to you on its own. Nothing calls you when it writes, so look from time to time."""
 
 
 class Tokens(TokenVerifier):
@@ -47,7 +47,7 @@ def _speaking() -> Peer:
 def send_message(text: str) -> dict:
     """Send Golaiet one message. It starts working on it at once; this call does not wait for the answer.
     Collect the answer with read_messages. Write the message so that it stands on its own: what you ask or
-    report, with dates and sources. Returns message_id, which the answer will name, and golaiet_is_running:
+    report, with dates and sources. When you pass on what a person said, say who said it and when. Returns message_id, which the answer will name, and golaiet_is_running:
     false means that the message is kept and will be answered when Golaiet is up again."""
     try:
         return _on_a_fresh_connection(lambda: peers.receive(_speaking(), text))
@@ -57,7 +57,7 @@ def send_message(text: str) -> dict:
 
 def read_messages(again: int = 0) -> dict:
     """Collect every message from Golaiet that waits for you, oldest first. Each is handed over once.
-    answers_message_id is the message of yours that it answers. still_being_answered is how many of your
+    answers_message_id is the message of yours that it answers, and is empty when Golaiet wrote on its own. still_being_answered is how many of your
     messages have no answer yet: when it is not 0, come back in half a minute or so.
     again: also return the last so many that you already collected, for when an earlier result was lost."""
     return _on_a_fresh_connection(lambda: peers.collect(_speaking(), again))

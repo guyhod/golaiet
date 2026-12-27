@@ -104,7 +104,7 @@ created_at · job_run FK.
 ### peer
 Another agent that talks to Golaiet. name · about (one sentence, read with
 every message) · token_hash (the token itself is kept nowhere) · enabled ·
-may_record · sees_life · last_seen_at. Never deleted, only turned off.
+may_record · sees_life · speaks_for_guy (one agent at most) · last_seen_at. Never deleted, only turned off.
 
 ### focus  (singleton)
 tracker FK (nullable) · view · view_params JSON · set_at · set_by_message
@@ -155,18 +155,20 @@ answered.
 
 ### 4.6 Another agent's message → reply
 ```
-agent ──POST /mcp, its token──▶ nginx ─▶ door: send_message ─▶ Message(in) + NOTIFY
+agent ──POST /mcp, its token──▶ door: send_message ─▶ Message(in) + NOTIFY
                                                                    │ wakes at once
                                     scheduler: the listener ◀──────┘
                                       job `peer_reply` ─▶ claude, that agent's own session
                                       Message(out), read_at empty
-agent ──POST /mcp, its token──▶ nginx ─▶ door: read_messages ─▶ every reply not read yet, now marked read
+agent ──POST /mcp, its token──▶ door: read_messages ─▶ every message not read yet, now marked read
 ```
 1. The token names the agent. Without a known one the door serves nothing.
 2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/peers.py`) is told by Postgres and also looks at the rows every 30 s. A message with no job run waits, so nothing is lost while the scheduler is down.
 3. Each agent has one conversation and one Claude session. Messages of one agent are answered in order; up to three agents are answered side by side, and none of them waits for Guy's conversation.
 4. The session's tools are what the agent was permitted: the three read tools; with `may_record` also the ones that record; never `set_focus`, `add_note` or the web. Without `sees_life` the life trackers do not exist for it, which the tools enforce from the message's own row.
-5. A run that failed, or that a stopped scheduler left half done, leaves a reply that says so, and is not run again. An agent may send 30 messages an hour, so that two agents answering each other end.
+5. A run that failed, or that a stopped scheduler left half done, leaves a reply that says so, and is not run again.
+6. Golaiet writes first with `message_agent`, when Guy asks for it. The message waits like a reply, and the session that hears the answer is shown what was asked, since another session asked it.
+7. The agent with `speaks_for_guy` is the one Guy talks through instead of Telegram. Its session has the tools, the rules and the conventions of his own conversation, and it gets the alerts, the failure notices and the Friday brief. While Telegram's credentials are set, alerts and notices go there too. Nothing wakes the agent: what waits reaches Guy when the agent next looks.
 
 ## 5. The agent's tools (MCP, stdio)
 
@@ -181,6 +183,7 @@ agent ──POST /mcp, its token──▶ nginx ─▶ door: read_messages ─�
 | `raise_alert(slug, level, text)` | for judgment-based alerts outside the level rule; returns the open alert at the same level |
 | `set_focus(slug?, view_params?, note?)` | no slug clears to the overview |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
+| `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in Guy's own conversations |
 | `add_note(slug, text)` | appends one dated line to the lane's own file in the vault, when Guy asks for a note; the only write outside the database |
 
 Reply sessions get all tools plus WebSearch/WebFetch. The Friday brief runs
@@ -211,7 +214,7 @@ goes through the Django ORM, in whichever process it happens.
 | PostgreSQL | always | `docker compose`, port 5435 |
 | `web` | always | Django under gunicorn (threaded workers, so an open focus stream does not park one): `/api/*`, SSE focus stream, admin. Reached only through `dashboard` |
 | `dashboard` | always | nginx: the React build at `/`, everything else proxied to `web`. Owns host port 8003 |
-| `door` | always | `manage.py agent_door`: the MCP server other agents reach at `/mcp`, through `dashboard`. Stores and hands over rows; runs no session |
+| `door` | always | `manage.py agent_door`: the MCP server other agents reach at `/mcp`. Owns host port 8004. Stores and hands over rows; runs no session |
 | `scheduler` | always | `manage.py run_scheduler`: APScheduler loop, the Telegram long-poll thread, the listener for agents' messages, the agent runner |
 | `claude` | per run | Anthropic's CLI, started by the scheduler, logged in with Guy's plan |
 | `mcp_tools` | per run | `manage.py mcp_tools`: a Django process started **by the CLI**, speaks MCP over stdin/stdout |
@@ -219,7 +222,7 @@ goes through the Django ORM, in whichever process it happens.
 
 The MCP server is not a wrapper around Django. It **is** a Django process,
 the same code and settings as `web` and `scheduler`, whose only job is to
-expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4) to the CLI over a pipe.
+expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`) to the CLI over a pipe.
 
 ```
 Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [ORM → Postgres]
@@ -252,7 +255,7 @@ Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [
 Who calls whom:
 - The scheduler calls the CLI. The CLI calls the MCP server. Never the
   other way round: the MCP server cannot start an agent, send a Telegram
-  message, or schedule anything. It can only run the ten functions.
+  message, or schedule anything. It can only run those functions.
 - The CLI calls Anthropic's API itself, under the plan login. Golaiet never
   holds an API key.
 - Nothing in an agent run talks to Telegram. The runner sends the reply
@@ -315,7 +318,7 @@ package:
 
 ```python
 from mcp.server.fastmcp import FastMCP
-from golaiet.agent import tools          # the ten plain functions
+from golaiet.agent import tools          # the plain functions
 
 server = FastMCP("golaiet")
 for function in tools.ALL:               # create_tracker, record_observation, set_focus, …

@@ -1,13 +1,13 @@
 # The whole stack, on whichever machine runs it (the Mac, or the host of
 # docs/ops/HOST.md): db + migrate + scheduler + web (Django) + door
 # (other agents' way in, MCP over HTTP) + dashboard (nginx serving the React
-# build, proxying /api, /admin and /static to web and /mcp to door).
+# build, proxying /api, /admin and /static to web).
 # restart: always brings everything back with Docker after a reboot. Ports
 # on the machine, its own address only: 5435 Postgres (on the Mac 5432 is the
 # organism's, 5433 the investment engine's, 5434 the conflict map's), 8003
-# dashboard; Django is reached only through it. Nothing here listens to any
+# dashboard; Django is reached only through it, 8004 the door. Nothing here listens to any
 # other address. On the host a Cloudflare tunnel, a service of the machine and
-# not of this stack, carries port 8003 out (docs/ops/HOST.md).
+# not of this stack, carries ports 8003 and 8004 out (docs/ops/HOST.md).
 x-app: &app
   build: .
   env_file: .env
@@ -88,6 +88,10 @@ services:
     <<: *app
     container_name: golaiet-door
     command: python manage.py agent_door --host 0.0.0.0
+    # A port of its own and not a path of the dashboard's: its public name then leads to the door and to
+    # nothing else, while the dashboard, which has no login, keeps its lock in front.
+    ports:
+      - "127.0.0.1:8004:8004"
 
   dashboard:
     build: ./dashboard

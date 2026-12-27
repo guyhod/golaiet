@@ -93,24 +93,32 @@ On the host, `.env` also names the public name in `DJANGO_ALLOWED_HOSTS`
 and, with `https://`, in `DJANGO_CSRF_TRUSTED_ORIGINS`. The public name is
 in no file of the repo.
 
-**Other agents** come in at `/mcp` of the same hostname, and the Access
-application stops them: they cannot sign in with an email. An agent outside
-the host sends two things, an Access service token (a policy of its own on
-the application, as for the smoke, one token for each agent) and its own
-token from `add_peer`:
+**Other agents** come in by a public name of their own, on the same tunnel:
+one more public hostname of type HTTP to `localhost:8004`. That port is the
+door alone, and the door serves nothing without an agent's token, so this
+name takes no Access application. Not tried yet. In order:
+
+1. The code is deployed (`make deploy`), and the name is added to
+   `DJANGO_ALLOWED_HOSTS` in the host's `.env`; without it the door answers
+   421. Then `docker compose up -d door`.
+2. In Cloudflare's dashboard the public hostname is added. Its bot
+   protection must let the name through: an agent cannot pass a challenge.
+3. A check from anywhere: `curl -i -X POST https://<the agents' name>/mcp`
+   answers 401.
+4. For each agent, a token, and the address and token given to it:
 
 ```bash
 docker compose exec scheduler python manage.py add_peer <name> --about "<who it is>"
+# the one Guy talks through:
+docker compose exec scheduler python manage.py add_peer <name> --about "<who it is>" --speaks-for-guy
 # on the agent's machine, when the agent is Claude Code:
-claude mcp add --transport http golaiet https://<the public name>/mcp \
-  --header "Authorization: Bearer <the agent's token>" \
-  --header "CF-Access-Client-Id: <id>" --header "CF-Access-Client-Secret: <secret>"
+claude mcp add --transport http golaiet https://<the agents' name>/mcp --header "Authorization: Bearer <the token>"
 ```
 
-An Access service token opens the whole hostname, the dashboard and the
-read-only API included, which show the life board. To let an agent reach
-`/mcp` and nothing else, make a second Access application for the path
-`/mcp` and put the service token's policy on that one alone. Not tried yet.
+An agent has to be able to send a fixed header. Claude Code can. In the
+Claude apps (web, desktop, phone) request headers are a beta that not every
+account has; without it they connect only by an OAuth sign-in, which the
+door does not have.
 
 SSH over the tunnel reaches the host's own login, so the host takes keys
 alone (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). The Mac

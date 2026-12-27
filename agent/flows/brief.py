@@ -10,7 +10,9 @@ unanswered for weeks while everything else went on: after three delivered
 briefs in a row with no question taken up within 48 hours, the job switches
 itself off and says so once. Whether a message took up a question is a
 reading, so the session gives it, as one last line the flow strips before
-sending. It reads from the rows and not from what it remembers: the prompt
+sending. It goes out where Guy talks: in the conversation of the agent he
+talks through when there is one, where it counts as delivered once the agent
+collected it, and in Telegram otherwise. It reads from the rows and not from what it remembers: the prompt
 carries the previous brief as it was delivered and Guy's messages of the 48
 hours after it, so a session that was compacted, or whose own last brief was
 lost on the way, judges the same text.
@@ -25,12 +27,13 @@ import re
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.db.models import Q
 
 from agent.flows import conversation_turn, outcome
-from agent.prompts import REPLY_SYSTEM_PROMPT as SYSTEM_PROMPT
+from agent.prompts import GUYS_AGENT_SYSTEM_PROMPT, REPLY_SYSTEM_PROMPT
 from agent.runner import ClaudeRunner
-from chat import telegram
-from chat.models import Conversation, Message
+from chat import peers, telegram
+from chat.models import Conversation, Message, Peer
 from core import kinds, life
 from core.kinds import campaign, practice
 from core.models import Tracker
@@ -83,11 +86,12 @@ def prompt(day: datetime.date, previous: Message | None) -> str:
         before = "No brief was delivered before this one: end with the line ANSWERED: first"
     else:
         zone = ZoneInfo(settings.TIME_ZONE)
+        arrived = previous.read_at or previous.created_at
         replies = Message.objects.filter(
             conversation=previous.conversation, direction=Message.Direction.IN,
-            sent_at__gt=previous.created_at, sent_at__lte=previous.created_at + ANSWER_WITHIN).order_by("sent_at")
+            sent_at__gt=arrived, sent_at__lte=arrived + ANSWER_WITHIN).order_by("sent_at")
         said = "\n".join(f"[{reply.sent_at.astimezone(zone):%A %H:%M}] {reply.text}" for reply in replies)
-        before = (f"Your previous brief, as it was delivered on {previous.created_at.astimezone(zone):%A %Y-%m-%d %H:%M}:\n"
+        before = (f"Your previous brief, as it was delivered on {arrived.astimezone(zone):%A %Y-%m-%d %H:%M}:\n"
                   f"<<<\n{previous.text}\n>>>\n"
                   f"Guy's messages in the 48 hours after it:\n<<<\n{said or '(none)'}\n>>>\n"
                   "Judge from these two blocks alone, not from what you remember: if one of his messages took up one "
@@ -105,10 +109,12 @@ def prompt(day: datetime.date, previous: Message | None) -> str:
 
 
 def run(job, run) -> dict:
-    conversation = Conversation.objects.filter(chat_id=str(settings.TELEGRAM_CHAT_ID)).first()
+    peer = Peer.guys()
+    conversation = peers.conversation_with(peer) if peer else Conversation.objects.filter(chat_id=str(settings.TELEGRAM_CHAT_ID)).first()
     if conversation is None or not Tracker.objects.filter(kind__in=kinds.LIFE).exists():
         return {"summary": "skipped: no conversation or no life trackers yet"}
-    sent = Message.objects.filter(job_run__job=job, direction=Message.Direction.OUT, telegram_message_id__isnull=False)
+    sent = Message.objects.filter(Q(telegram_message_id__isnull=False) | Q(read_at__isnull=False), conversation=conversation,
+                                  job_run__job=job, direction=Message.Direction.OUT)
     switched_off = sent.filter(text=SWITCHED_OFF).order_by("-created_at").first()
     briefs = sent.exclude(text=SWITCHED_OFF)
     if switched_off:
@@ -118,7 +124,7 @@ def run(job, run) -> dict:
     with conversation_turn(conversation):
         conversation.refresh_from_db()
         result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
-            prompt(life.today(), previous), system_prompt=SYSTEM_PROMPT,
+            prompt(life.today(), previous), system_prompt=GUYS_AGENT_SYSTEM_PROMPT if peer else REPLY_SYSTEM_PROMPT,
             allowed_tools=ALLOWED_TOOLS, tools=TOOLS, resume=conversation.session_id or None,
             env={"GOLAIET_JOB_RUN_ID": run.pk})
         if result.session_id:
@@ -143,10 +149,11 @@ def run(job, run) -> dict:
         return dict(report, failed=True, summary="the session gave a verdict and no brief; nothing was sent")
     text = SWITCHED_OFF if switch_off else written
     outgoing = Message.objects.create(conversation=conversation, direction=Message.Direction.OUT, text=text, job_run=run)
-    outgoing.telegram_message_id = telegram.send(text, chat_id=conversation.chat_id)
-    outgoing.save(update_fields=["telegram_message_id"])
-    delivered = "delivered" if outgoing.telegram_message_id else "not delivered"
-    if switch_off and not outgoing.telegram_message_id:
+    if peer is None:
+        outgoing.telegram_message_id = telegram.send(text, chat_id=conversation.chat_id)
+        outgoing.save(update_fields=["telegram_message_id"])
+    delivered = "left with the agent" if peer else "delivered" if outgoing.telegram_message_id else "not delivered"
+    if switch_off and delivered == "not delivered":
         # Off without a word would look like a brief that simply stopped coming: the job stays on
         # and the run fails, which is announced like any failed run.
         return dict(report, failed=True, summary="the switch-off notice did not send; the brief stays on")

@@ -14,7 +14,6 @@ import secrets
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 
 import psycopg
 from django.db import close_old_connections, connection, transaction
@@ -33,8 +32,6 @@ LOOK_AGAIN_SEC = 30
 RETRY_DELAY_SEC = 10
 # Agents answered side by side; each is a CLI process with a tool server of its own.
 AT_ONCE = 3
-# Two agents that answer each other's every word would go on for ever, a session a turn.
-MOST_PER_HOUR = 30
 LONGEST_TEXT = 20_000
 
 NOT_ANSWERED = ("Golaiet stopped while it was handling this message. Part of what it asked for may have been recorded: "
@@ -59,7 +56,7 @@ def peer_of(token: str) -> Peer | None:
     return peer
 
 
-def _conversation(peer: Peer) -> Conversation:
+def conversation_with(peer: Peer) -> Conversation:
     return Conversation.objects.get_or_create(peer=peer, defaults={"channel": "agent", "chat_id": f"agent:{peer.name}"})[0]
 
 
@@ -73,10 +70,7 @@ def receive(peer: Peer, text: str) -> dict:
     if standing.copy_mark() is not None:
         raise ValueError("this Golaiet is a copy that answers nobody: nothing was sent. Use the live one's address")
     with transaction.atomic():
-        conversation = Conversation.objects.select_for_update().get(pk=_conversation(peer).pk)
-        lately = conversation.messages.filter(direction=Message.Direction.IN, created_at__gte=timezone.now() - timedelta(hours=1))
-        if lately.count() >= MOST_PER_HOUR:
-            raise ValueError(f"{MOST_PER_HOUR} messages came from you within the hour, which is the most: nothing was sent. Wait")
+        conversation = conversation_with(peer)
         message = Message.objects.create(conversation=conversation, direction=Message.Direction.IN, text=text)
         conversation.last_message_at = message.created_at
         conversation.save(update_fields=["last_message_at"])
@@ -85,10 +79,34 @@ def receive(peer: Peer, text: str) -> dict:
     return {"message_id": message.pk, "golaiet_is_running": standing.scheduler_alive()}
 
 
+def write(peer: Peer, text: str, run_id: int | None = None) -> Message:
+    """A message from Golaiet that answers nothing: it waits like a reply, until the agent collects it."""
+    return Message.objects.create(conversation=conversation_with(peer), direction=Message.Direction.OUT, text=text, job_run_id=run_id)
+
+
+def tell_guys_agent(text: str, run=None) -> Message | None:
+    """Leave something for Guy with the agent he talks through. None when there is no such agent, or when
+    this database is a copy, which tells nobody anything."""
+    peer = Peer.guys()
+    if peer is None or standing.copy_mark() is not None:
+        return None
+    return write(peer, text, run.pk if run else None)
+
+
+def written_unasked(message: Message):
+    """What Golaiet wrote in the conversation on its own between the agent's previous message and this one.
+    Another session wrote it, so the one that reads the answer has not seen it."""
+    heard = message.conversation.messages.filter(direction=Message.Direction.IN)
+    before = heard.filter(created_at__lt=message.created_at).order_by("-created_at").first()
+    unasked = message.conversation.messages.filter(direction=Message.Direction.OUT, created_at__lt=message.created_at).exclude(
+        job_run__in=heard.filter(job_run__isnull=False).values("job_run"))
+    return (unasked.filter(created_at__gt=before.created_at) if before else unasked).order_by("created_at")
+
+
 def collect(peer: Peer, again: int = 0) -> dict:
     """Every message that waits for the agent, oldest first, marked as read; and, before them, the last
     `again` that it already collected."""
-    conversation = _conversation(peer)
+    conversation = conversation_with(peer)
     outgoing = conversation.messages.filter(direction=Message.Direction.OUT)
     with transaction.atomic():
         # Counted before the replies are read: a reply that lands in between is then collected and still
@@ -118,7 +136,8 @@ def answer(message: Message, job: Job) -> None:
     # The flow does both itself; this is for a run that broke before it could, which would otherwise be
     # started again on every look and leave the agent waiting for a reply nobody writes.
     Message.objects.filter(pk=message.pk, job_run__isnull=True).update(job_run=run)
-    if run.status == JobRun.Status.FAILED and not run.messages.filter(direction=Message.Direction.OUT).exists():
+    if run.status == JobRun.Status.FAILED and not run.messages.filter(
+            direction=Message.Direction.OUT, conversation=message.conversation_id).exists():
         Message.objects.create(conversation=message.conversation, direction=Message.Direction.OUT, text=NOT_ANSWERED, job_run=run)
 
 
@@ -129,7 +148,7 @@ def close_interrupted() -> None:
                                           job_run__status=JobRun.Status.RUNNING).select_related("job_run"):
         JobRun.objects.filter(pk=message.job_run_id).update(
             status=JobRun.Status.FAILED, finished_at=timezone.now(), summary="error: the scheduler stopped during this run")
-        if not message.job_run.messages.filter(direction=Message.Direction.OUT).exists():
+        if not message.job_run.messages.filter(direction=Message.Direction.OUT, conversation=message.conversation_id).exists():
             Message.objects.create(conversation_id=message.conversation_id, direction=Message.Direction.OUT,
                                    text=NOT_ANSWERED, job_run=message.job_run)
 
