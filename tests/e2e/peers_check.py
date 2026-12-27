@@ -1,0 +1,53 @@
+"""Another agent's conversation through the whole running stack, run inside the end-to-end stack's
+scheduler container (`python -m tests.e2e.peers_check`): a token is made, a message goes in by the
+dashboard's nginx and the door, the scheduler hears of it at once and answers it with the (fake) CLI,
+and the reply waits until the agent collects it. PEERS_CHECK_URL names another address."""
+import json
+import os
+import time
+from io import StringIO
+
+import django
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+django.setup()
+
+import httpx  # noqa: E402
+from django.core.management import call_command  # noqa: E402
+
+from chat.peers import LOOK_AGAIN_SEC  # noqa: E402
+
+ADDRESS = os.environ.get("PEERS_CHECK_URL", "http://dashboard/mcp")
+
+
+def call(token: str, tool: str, **arguments) -> dict:
+    answered = httpx.post(ADDRESS, timeout=20, json={
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}},
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"})
+    answered.raise_for_status()
+    result = answered.json()["result"]
+    assert not result.get("isError"), result
+    return json.loads(result["content"][0]["text"])
+
+
+def main() -> None:
+    assert httpx.post(ADDRESS, json={}).status_code == 401, "the door asks for a token"
+    printed = StringIO()
+    call_command("add_peer", "robot", about="The end-to-end test's robot.", stdout=printed)
+    token = printed.getvalue().strip()
+    sent = call(token, "send_message", text="Hello")
+    began = time.monotonic()
+    assert sent["golaiet_is_running"] is True
+    messages = []
+    while not messages and time.monotonic() - began < LOOK_AGAIN_SEC / 2:
+        time.sleep(0.5)
+        messages = call(token, "read_messages")["messages"]
+    # Well under the listener's own look: it was the message that woke it.
+    assert [message["text"] for message in messages] == ["Nothing to do."], messages
+    assert messages[0]["answers_message_id"] == sent["message_id"]
+    assert call(token, "read_messages")["messages"] == []
+    print(f"peers: a message through {ADDRESS} was answered in {time.monotonic() - began:.1f} s and collected once")
+
+
+if __name__ == "__main__":
+    main()

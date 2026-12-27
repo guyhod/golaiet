@@ -1,0 +1,200 @@
+"""The conversations with other agents, from the rows' side: who a token
+belongs to, a message stored, the replies collected, and the listener that
+answers.
+
+A message arrives in one process (the door, chat/door.py) and is answered in
+another (the scheduler, which alone runs sessions). Between them is the row,
+and a Postgres notification that says it is there: the listener wakes on it at
+once, and looks at the rows again every half minute in case one was missed. A
+message with no job run is one that waits, so nothing is lost while the
+scheduler is down."""
+import hashlib
+import logging
+import secrets
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
+import psycopg
+from django.db import close_old_connections, connection, transaction
+from django.utils import timezone
+
+from core import backup, standing
+from scheduler.dispatcher import execute_job
+from scheduler.models import Job, JobRun
+
+from .models import Conversation, Message, Peer
+
+log = logging.getLogger(__name__)
+
+NOTIFICATION = "peer_message"
+LOOK_AGAIN_SEC = 30
+RETRY_DELAY_SEC = 10
+# Agents answered side by side; each is a CLI process with a tool server of its own.
+AT_ONCE = 3
+# Two agents that answer each other's every word would go on for ever, a session a turn.
+MOST_PER_HOUR = 30
+LONGEST_TEXT = 20_000
+
+NOT_ANSWERED = ("Golaiet stopped while it was handling this message. Part of what it asked for may have been recorded: "
+                "ask before you send it again.")
+
+
+def new_token() -> tuple[str, str]:
+    """(the token, for the agent; its hash, for the row)."""
+    token = secrets.token_urlsafe(32)
+    return token, hash_of(token)
+
+
+def hash_of(token: str) -> str:
+    # A plain hash is enough for 32 random bytes: there is nothing to guess.
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def peer_of(token: str) -> Peer | None:
+    peer = Peer.objects.filter(token_hash=hash_of(token), enabled=True).first()
+    if peer:
+        Peer.objects.filter(pk=peer.pk).update(last_seen_at=timezone.now())
+    return peer
+
+
+def _conversation(peer: Peer) -> Conversation:
+    return Conversation.objects.get_or_create(peer=peer, defaults={"channel": "agent", "chat_id": f"agent:{peer.name}"})[0]
+
+
+def receive(peer: Peer, text: str) -> dict:
+    """Store one message from the agent and wake the listener. Raises ValueError with what to do about it."""
+    text = text.strip()
+    if not text:
+        raise ValueError("the message has no text, so nothing was sent")
+    if len(text) > LONGEST_TEXT:
+        raise ValueError(f"the message has {len(text)} characters and the most is {LONGEST_TEXT}: nothing was sent")
+    if standing.copy_mark() is not None:
+        raise ValueError("this Golaiet is a copy that answers nobody: nothing was sent. Use the live one's address")
+    with transaction.atomic():
+        conversation = Conversation.objects.select_for_update().get(pk=_conversation(peer).pk)
+        lately = conversation.messages.filter(direction=Message.Direction.IN, created_at__gte=timezone.now() - timedelta(hours=1))
+        if lately.count() >= MOST_PER_HOUR:
+            raise ValueError(f"{MOST_PER_HOUR} messages came from you within the hour, which is the most: nothing was sent. Wait")
+        message = Message.objects.create(conversation=conversation, direction=Message.Direction.IN, text=text)
+        conversation.last_message_at = message.created_at
+        conversation.save(update_fields=["last_message_at"])
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_notify(%s, '')", [NOTIFICATION])   # delivered when this commits
+    return {"message_id": message.pk, "golaiet_is_running": standing.scheduler_alive()}
+
+
+def collect(peer: Peer, again: int = 0) -> dict:
+    """Every message that waits for the agent, oldest first, marked as read; and, before them, the last
+    `again` that it already collected."""
+    conversation = _conversation(peer)
+    outgoing = conversation.messages.filter(direction=Message.Direction.OUT)
+    with transaction.atomic():
+        # Counted before the replies are read: a reply that lands in between is then collected and still
+        # counted, which costs one empty look. The other way round it would be neither.
+        unanswered = conversation.messages.filter(direction=Message.Direction.IN).exclude(
+            job_run__status__in=[JobRun.Status.DONE, JobRun.Status.FAILED]).count()
+        waiting = list(outgoing.filter(read_at__isnull=True).select_for_update().order_by("created_at"))
+        earlier = list(outgoing.filter(read_at__isnull=False).order_by("-created_at")[:max(0, min(again, 50))])
+        outgoing.filter(pk__in=[message.pk for message in waiting]).update(read_at=timezone.now())
+    found = earlier[::-1] + waiting
+    answered = dict(conversation.messages.filter(
+        direction=Message.Direction.IN, job_run__in=[message.job_run_id for message in found]).values_list("job_run", "pk"))
+    return {"messages": [{"id": message.pk, "text": message.text, "written_at": timezone.localtime(message.created_at).isoformat(),
+                          "answers_message_id": answered.get(message.job_run_id)} for message in found],
+            "still_being_answered": unanswered}
+
+
+# ---------------- the listener, in the scheduler ----------------
+
+def _waiting():
+    return Message.objects.filter(direction=Message.Direction.IN, job_run__isnull=True, conversation__peer__enabled=True)
+
+
+def answer(message: Message, job: Job) -> None:
+    """Run the job for one message, and leave the message handled and answered whatever became of the run."""
+    run = execute_job(job, message_id=message.pk)
+    # The flow does both itself; this is for a run that broke before it could, which would otherwise be
+    # started again on every look and leave the agent waiting for a reply nobody writes.
+    Message.objects.filter(pk=message.pk, job_run__isnull=True).update(job_run=run)
+    if run.status == JobRun.Status.FAILED and not run.messages.filter(direction=Message.Direction.OUT).exists():
+        Message.objects.create(conversation=message.conversation, direction=Message.Direction.OUT, text=NOT_ANSWERED, job_run=run)
+
+
+def close_interrupted() -> None:
+    """The messages a scheduler that was stopped left half handled. Called when this one starts, holding the
+    scheduler's lock, so no run is alive. They are not run again: what was recorded would be recorded twice."""
+    for message in Message.objects.filter(direction=Message.Direction.IN, conversation__peer__isnull=False,
+                                          job_run__status=JobRun.Status.RUNNING).select_related("job_run"):
+        JobRun.objects.filter(pk=message.job_run_id).update(
+            status=JobRun.Status.FAILED, finished_at=timezone.now(), summary="error: the scheduler stopped during this run")
+        if not message.job_run.messages.filter(direction=Message.Direction.OUT).exists():
+            Message.objects.create(conversation_id=message.conversation_id, direction=Message.Direction.OUT,
+                                   text=NOT_ANSWERED, job_run=message.job_run)
+
+
+class Desk:
+    """Who is being answered now: one message at a time in a conversation, in the order they came, and up to
+    AT_ONCE conversations side by side."""
+
+    def __init__(self):
+        self.pool = ThreadPoolExecutor(AT_ONCE, thread_name_prefix="peer-reply")
+        self.busy: set[int] = set()
+        self.lock = threading.Lock()
+
+    def look(self) -> None:
+        """Give every conversation that has a message waiting, and nobody on it, to the pool."""
+        with self.lock:
+            for conversation_id in set(_waiting().values_list("conversation", flat=True)) - self.busy:
+                self.busy.add(conversation_id)
+                self.pool.submit(self.work_through, conversation_id)
+
+    def work_through(self, conversation_id: int) -> None:
+        close_old_connections()
+        try:
+            while (next_up := self.take(conversation_id)) is not None:
+                answer(*next_up)
+        except Exception:
+            log.exception("answering conversation %s failed; the next look takes it up again", conversation_id)
+            with self.lock:
+                self.busy.discard(conversation_id)
+        finally:
+            close_old_connections()
+
+    def take(self, conversation_id: int) -> tuple[Message, Job] | None:
+        """The conversation's next message and the job for it. With none, the conversation is let go under the
+        same lock as the look: a message stored a moment later finds it free."""
+        with self.lock:
+            message = _waiting().filter(conversation=conversation_id).select_related("conversation").order_by("created_at").first()
+            job = Job.objects.filter(name="peer_reply", enabled=True).first()
+            if message and job is None:
+                log.error("no enabled 'peer_reply' job, so messages from agents wait; run `manage.py seed_jobs`")
+            if message and job:
+                return message, job
+            self.busy.discard(conversation_id)
+            return None
+
+
+def listen_forever() -> None:
+    desk = Desk()
+    started = False
+    while True:
+        close_old_connections()
+        try:
+            if not started:
+                close_interrupted()
+                started = True
+            with backup.session() as session:
+                session.execute(f"LISTEN {NOTIFICATION}")
+                while True:
+                    # Looked at after LISTEN and before the wait: what was stored while nobody listened is found here.
+                    close_old_connections()
+                    desk.look()
+                    for _ in session.notifies(timeout=LOOK_AGAIN_SEC, stop_after=1):
+                        pass
+        except psycopg.OperationalError as failure:
+            log.warning("listening for agents' messages failed (%s); retrying in %ss", type(failure).__name__, RETRY_DELAY_SEC)
+        except Exception:
+            log.exception("listening for agents' messages failed; retrying in %ss", RETRY_DELAY_SEC)
+        time.sleep(RETRY_DELAY_SEC)

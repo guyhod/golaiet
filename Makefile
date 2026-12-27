@@ -1,7 +1,7 @@
 PY := ./.venv/bin/python
 E2E := docker compose -p golaiet-e2e -f docker-compose.yml -f docker-compose.e2e.yml
 
-.PHONY: up stack stack-without-scheduler deploy logs down migrate run scheduler dashboard-dev check test test-dashboard smoke e2e superuser shell
+.PHONY: up stack stack-without-scheduler deploy logs down migrate run door scheduler dashboard-dev check test test-dashboard smoke e2e superuser shell
 
 up:            ## Postgres only (host dev: make run / make scheduler)
 	docker compose up -d db
@@ -9,7 +9,7 @@ up:            ## Postgres only (host dev: make run / make scheduler)
 stack:         ## the whole stack in compose (db + scheduler + web + dashboard on 8003)
 	docker compose up -d --build
 
-stack-without-scheduler:  ## the stack on a database that is a copy (pull_db): everything but the scheduler, which refuses a copy
+stack-without-scheduler:  ## the stack on a database that is a copy (pull_db): everything but the scheduler, which refuses a copy, and the agents' door, which needs one
 	docker compose up -d --build db web dashboard
 	docker compose rm --stop --force scheduler
 
@@ -17,7 +17,7 @@ deploy:        ## bring the host to origin/main, from this Mac (./deploy.sh <com
 	PY=$(PY) ./deploy.sh
 
 logs:
-	docker compose logs -f scheduler web dashboard
+	docker compose logs -f scheduler web door dashboard
 
 down:
 	docker compose down
@@ -27,6 +27,9 @@ migrate:
 
 run:           ## Django admin + API on 8003 (host dev; the dashboard is make dashboard-dev)
 	$(PY) manage.py runserver 127.0.0.1:8003
+
+door:          ## the way in for other agents, MCP over HTTP on 8004 (host dev)
+	$(PY) manage.py agent_door
 
 scheduler:     ## the job loop + Telegram poller (the only APScheduler registrar)
 	$(PY) manage.py run_scheduler
@@ -55,6 +58,7 @@ e2e:           ## the real chain with Claude and Telegram faked: a fresh stack o
 	$(E2E) up -d --build --wait
 	$(E2E) exec -T scheduler python -m tests.e2e.stack_check
 	$(E2E) run --rm migrate python manage.py seed_jobs
+	$(E2E) exec -T scheduler python -m tests.e2e.peers_check
 	cd dashboard && npx playwright test; status=$$?; cd ..; \
 	  if [ $$status -ne 0 ]; then $(E2E) logs scheduler telegram; fi; \
 	  $(E2E) down -v; exit $$status

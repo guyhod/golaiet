@@ -32,6 +32,17 @@ def _message_id() -> int | None:
     return int(value) if value else None
 
 
+def _hides_life() -> bool:
+    """Whether this session answers an agent that was not given Guy's life trackers. Read from the
+    message's own row and not from the prompt: what a session cannot reach it cannot be talked into telling."""
+    return Message.objects.filter(pk=_message_id(), conversation__peer__sees_life=False).exists()
+
+
+def _trackers():
+    """The trackers this session may know of: every one, except for an agent that does not see Guy's life."""
+    return Tracker.objects.exclude(kind__in=kinds.LIFE) if _hides_life() else Tracker.objects.all()
+
+
 def _local(moment: datetime) -> str:
     """A stored time as the tools hand it back: in the stack's time zone. A day filed by its date is
     midnight there, which is the evening before in UTC, and a model reads the day off the string."""
@@ -160,7 +171,7 @@ def list_trackers(kind: str | None = None) -> list[dict]:
     # accepts as a tool result (25,000 tokens) once the country records were in.
     if kind:
         kinds.get(kind)
-    found = Tracker.objects.filter(kind=kind) if kind else Tracker.objects.all()
+    found = _trackers().filter(kind=kind) if kind else _trackers()
     rows = []
     for tracker in found:
         judged = tracker.assessments.order_by("-at").first()
@@ -171,7 +182,7 @@ def list_trackers(kind: str | None = None) -> list[dict]:
 
 def get_tracker(slug: str, observations: int = 20) -> dict:
     """One tracker in full: its brief, its last few assessments and its most recent observations (newest first)."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     recent = tracker.observations.select_related("tracker").order_by("-observed_at")[:max(0, observations)]
     judged = tracker.assessments.select_related("tracker").order_by("-at")[:5]
     return dict(_tracker_dict(tracker), brief=tracker.brief,
@@ -200,6 +211,8 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     if Tracker.objects.filter(slug=slug).exists():
         raise ValueError(f"tracker {slug!r} already exists; use update_tracker")
     kind_module = kinds.get(kind)
+    if kind in kinds.LIFE and _hides_life():
+        raise ValueError(f"a {kind} is one of Guy's life trackers, and this agent was not given them")
     _agent_subject(kind_module, subject, {})
     subject = kind_module.validate_subject(subject)
     if cadence not in kinds.CADENCES:
@@ -219,7 +232,7 @@ def update_tracker(slug: str, brief: str | None = None, cadence: str | None = No
     still recorded; archived), a new subject (the kind's fields in full, e.g. a stock's new good_below, a
     country's desk lenses; for a practice or a campaign only the fields that change, null to remove one), or a
     new title (a practice is renamed when its definition changes). Omitted fields are untouched."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     changed = []
     if title is not None:
@@ -265,7 +278,7 @@ def record_observation(slug: str, observed_at: str, source_url: str, summary: st
     is about one station; practice: {"retracts": id} to take back a wrong observation).
     A source_url already filed for this tracker is not filed again. For a practice the result carries day (the
     event day), previous_day (the event day before it) and days_between."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     payload = kind_module.validate_payload(payload or {})
     if not summary.strip():
@@ -285,7 +298,7 @@ def record_observation(slug: str, observed_at: str, source_url: str, summary: st
 def search_observations(query: str, slug: str | None = None, since: str | None = None, limit: int = 20) -> list[dict]:
     """Find observations whose summary contains the words in query (case-insensitive), across all
     trackers or one slug, optionally only since an ISO date. Newest first."""
-    found = Observation.objects.select_related("tracker")
+    found = Observation.objects.filter(tracker__in=_trackers()).select_related("tracker")
     for word in query.split():
         found = found.filter(summary__icontains=word)
     if slug:
@@ -310,7 +323,7 @@ def record_assessment(slug: str, state: dict, reason: str, evidence_ids: list[in
     A change of level raises an alert to Guy by the kind's rule; you need not raise one yourself. For a
     campaign the result carries on_board: false means the lane is recorded and not drawn (the map is full,
     or the lane is paused); say so in the reply."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     previous = tracker.assessments.order_by("-at").first()
     state = kind_module.validate_state(state, previous)
@@ -351,7 +364,7 @@ def raise_alert(slug: str, level: str, text: str) -> dict:
     """Tell Guy something about a tracker now, outside the level rule: one or two sentences with the date
     and source. level: one of the kind's levels. Not raised again while the tracker's latest alert is at the
     same level; the existing one is returned instead."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     if level not in kind_module.LEVELS:
         raise ValueError(f"level must be one of {', '.join(kind_module.LEVELS)}")
@@ -369,7 +382,7 @@ def set_focus(slug: str | None = None, view_params: dict | None = None, note: st
     every tracker. view_params: parameters of that view, if it takes any (a campaign: {"station": id} opens
     that station). note: one short line shown on screen with it, e.g. what Guy asked."""
     focus = Focus.current()
-    tracker = Tracker.objects.get(slug=slug) if slug else None
+    tracker = _trackers().get(slug=slug) if slug else None
     focus.tracker = tracker
     focus.view = tracker.view if tracker else Focus.OVERVIEW
     focus.view_params = view_params or {}
@@ -383,7 +396,7 @@ def add_note(slug: str, text: str) -> dict:
     """Append one line, dated the day his message was sent, to the lane's own file in Guy's vault. Only when he
     asks for a note: what a tracker records is not copied there. slug: a campaign whose subject names its file
     (Guy sets it; you cannot). text: the note, his words."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     if not text.strip():
         raise ValueError("text must not be empty")
     if not settings.VAULT_DIR:

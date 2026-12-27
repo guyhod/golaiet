@@ -1,6 +1,15 @@
 from django.contrib import admin
 
-from .models import Conversation, Message
+from .models import Conversation, Message, Peer
+
+
+@admin.register(Peer)
+class PeerAdmin(admin.ModelAdmin):
+    list_display = ("name", "enabled", "may_record", "sees_life", "last_seen_at", "created_at")
+    readonly_fields = ("last_seen_at", "created_at")
+
+    def has_add_permission(self, request):
+        return False   # `manage.py add_peer` makes one: it prints the token, once
 
 
 @admin.register(Conversation)
@@ -10,8 +19,8 @@ class ConversationAdmin(admin.ModelAdmin):
 
 @admin.register(Message)
 class MessageAdmin(admin.ModelAdmin):
-    list_display = ("created_at", "direction", "text_short", "job_run")
-    list_filter = ("direction",)
+    list_display = ("created_at", "conversation", "direction", "text_short", "read_at", "job_run")
+    list_filter = ("direction", "conversation")
     search_fields = ("text",)
 
     @admin.display(description="text")

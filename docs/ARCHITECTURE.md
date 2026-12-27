@@ -30,6 +30,7 @@ dashboard decides nothing: it draws what the database says.
 | Component | Responsibility | Taken from |
 |---|---|---|
 | `chat/` | Long-poll `getUpdates`; one `Conversation` per chat; each inbound `Message` runs the `reply` job off-schedule through the same dispatcher as scheduled jobs; outbound `sendMessage` with Markdown → plain-text fallback | Organism `bridges/telegram.py`, investment_engine `core/notifications.py` |
+| `chat/door.py`, `chat/peers.py` | Other agents' way in: an MCP server over HTTP with two tools, a conversation for each agent, and the listener in the scheduler that answers (§4.6) | new |
 | `scheduler/` | `Job` rows define the schedule; a single process re-syncs APScheduler from the table every 30 s; `JobRun` is the run log, cost ledger and heartbeat | investment_engine `scheduler/` (models, jobs, dispatcher, market_hours) |
 | `agent/` | Builds the prompt, runs the Claude CLI headless with the MCP config, parses JSON, retries unparseable replies, aborts the whole loop on billing markers, tallies cost | investment_engine `scheduler/runner.py` + `agent_flow.py`; conflict map `research/runner.py` |
 | `agent/tools` (MCP server) | The agent's only way to touch Golaiet: typed tools over the Django ORM (§5) | new |
@@ -93,11 +94,17 @@ session_id. Doubles as the heartbeat: no run in N minutes is itself an
 alert. An outage must never look like a quiet day.
 
 ### conversation / message
-conversation: channel · chat_id · session_id (for `--resume`) ·
-last_message_at.
+conversation: channel · chat_id · peer FK (the agent on the other side; empty
+for Guy's own) · session_id (for `--resume`) · last_message_at.
 message: conversation FK · direction · text · telegram_message_id ·
 sent_at (Telegram's own time for the message; for a forward, the
-original's) · created_at · job_run FK.
+original's) · read_at (when the agent it was written to collected it) ·
+created_at · job_run FK.
+
+### peer
+Another agent that talks to Golaiet. name · about (one sentence, read with
+every message) · token_hash (the token itself is kept nowhere) · enabled ·
+may_record · sees_life · last_seen_at. Never deleted, only turned off.
 
 ### focus  (singleton)
 tracker FK (nullable) · view · view_params JSON · set_at · set_by_message
@@ -146,6 +153,21 @@ on the conversation's own session with read-only tools, sent as an ordinary
 message, and switched off by itself after three briefs in a row that nobody
 answered.
 
+### 4.6 Another agent's message → reply
+```
+agent ──POST /mcp, its token──▶ nginx ─▶ door: send_message ─▶ Message(in) + NOTIFY
+                                                                   │ wakes at once
+                                    scheduler: the listener ◀──────┘
+                                      job `peer_reply` ─▶ claude, that agent's own session
+                                      Message(out), read_at empty
+agent ──POST /mcp, its token──▶ nginx ─▶ door: read_messages ─▶ every reply not read yet, now marked read
+```
+1. The token names the agent. Without a known one the door serves nothing.
+2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/peers.py`) is told by Postgres and also looks at the rows every 30 s. A message with no job run waits, so nothing is lost while the scheduler is down.
+3. Each agent has one conversation and one Claude session. Messages of one agent are answered in order; up to three agents are answered side by side, and none of them waits for Guy's conversation.
+4. The session's tools are what the agent was permitted: the three read tools; with `may_record` also the ones that record; never `set_focus`, `add_note` or the web. Without `sees_life` the life trackers do not exist for it, which the tools enforce from the message's own row.
+5. A run that failed, or that a stopped scheduler left half done, leaves a reply that says so, and is not run again. An agent may send 30 messages an hour, so that two agents answering each other end.
+
 ## 5. The agent's tools (MCP, stdio)
 
 | Tool | Does |
@@ -181,7 +203,7 @@ file tools at all (`--tools` narrows the built-ins; MCP tools are unaffected).
 
 ### 6.1 One agent run, step by step
 
-Four long-lived processes and two short-lived ones. All database access
+Five long-lived processes and two short-lived ones. All database access
 goes through the Django ORM, in whichever process it happens.
 
 | Process | Lifetime | What it is |
@@ -189,7 +211,8 @@ goes through the Django ORM, in whichever process it happens.
 | PostgreSQL | always | `docker compose`, port 5435 |
 | `web` | always | Django under gunicorn (threaded workers, so an open focus stream does not park one): `/api/*`, SSE focus stream, admin. Reached only through `dashboard` |
 | `dashboard` | always | nginx: the React build at `/`, everything else proxied to `web`. Owns host port 8003 |
-| `scheduler` | always | `manage.py run_scheduler`: APScheduler loop, the Telegram long-poll thread, the agent runner |
+| `door` | always | `manage.py agent_door`: the MCP server other agents reach at `/mcp`, through `dashboard`. Stores and hands over rows; runs no session |
+| `scheduler` | always | `manage.py run_scheduler`: APScheduler loop, the Telegram long-poll thread, the listener for agents' messages, the agent runner |
 | `claude` | per run | Anthropic's CLI, started by the scheduler, logged in with Guy's plan |
 | `mcp_tools` | per run | `manage.py mcp_tools`: a Django process started **by the CLI**, speaks MCP over stdin/stdout |
 | browser | kiosk | the React app; talks only to its own origin |
@@ -348,7 +371,7 @@ Ports chosen not to collide on the Mac: PostgreSQL 5435, dashboard 8003
 5433, 8000, 8001; conflict map 5434, 8002, 5173). Everything runs under
 `docker compose` (`make stack`): `db`, `migrate`, `web`, `scheduler` (the
 Claude CLI inside, on the plan OAuth token, session store on the
-`claude_state` volume) and `dashboard`. The dashboard is published on the
+`claude_state` volume), `door` and `dashboard`. The dashboard is published on the
 machine's own address alone; on a host, the private network's proxy hands
 it on to Guy's devices. The admin is behind Django's own login; the
 dashboard and the read-only API have none.

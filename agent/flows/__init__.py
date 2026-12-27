@@ -6,11 +6,17 @@ import threading
 from agent.runner import AgentResult
 from core.models import Tracker
 
-# The conversation has one Claude session, and the reply flow and the Friday
-# brief both resume it. Two CLI runs resuming one session at once would fork
-# it, and the later id would silently replace the earlier, so each takes this
-# lock around its run. In-process is enough: both run in the scheduler.
-conversation_turn = threading.Lock()
+_turns: dict[int, threading.Lock] = {}
+
+
+def conversation_turn(conversation) -> threading.Lock:
+    """The conversation's own lock. A conversation has one Claude session, and
+    more than one flow resumes it (the reply and the Friday brief, on Guy's).
+    Two CLI runs resuming one session at once would fork it, and the later id
+    would silently replace the earlier, so each flow holds this around its run.
+    Conversations do not wait for one another. In-process is enough: every
+    flow runs in the scheduler."""
+    return _turns.setdefault(conversation.pk, threading.Lock())
 
 
 def tracker_of(job) -> Tracker:

@@ -77,6 +77,20 @@ Cloudflare tunnel. [docs/ops/HOST.md](docs/ops/HOST.md) is the whole of it:
 what a host needs, the move, a deploy and going back, and what is still
 not proven.
 
+**Other agents.** Another agent talks to Golaiet over MCP, at `/mcp` of the
+dashboard's address, with a token of its own: `send_message` wakes Golaiet,
+`read_messages` collects the replies that wait. To let one in:
+
+```bash
+docker compose exec scheduler python manage.py add_peer robot --about "The robot in the living room."
+```
+
+It prints the token, once. The agent may then ask about anything tracked
+except the life trackers, and change nothing; `--may-record` and
+`--sees-life` give it more, and the admin (Peers) changes either later or
+turns the agent off. `--new-token` replaces a token. From outside the home
+network it also needs to pass Cloudflare Access: [docs/ops/HOST.md](docs/ops/HOST.md).
+
 **Backups.** A job of the stack, `backup`, dumps the database every night
 into the folder `BACKUP_HOST_DIR` names (`~/Backups/golaiet` when unset),
 thirty days kept, each dump with its row counts beside it. One by hand:

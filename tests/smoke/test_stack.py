@@ -46,6 +46,10 @@ def test_admin_and_its_static_files_are_proxied(http):
     assert "text/css" in http.get("/static/admin/css/base.css").raise_for_status().headers["content-type"]
 
 
+def test_the_agents_door_is_proxied_and_asks_for_a_token(http):
+    assert http.post("/mcp", json={}).status_code == 401
+
+
 def test_focus_stream_sends_its_first_event_through_nginx(http):
     with http.stream("GET", "/api/focus/stream", timeout=FIRST_EVENT_SEC) as stream:
         assert stream.headers["content-type"].startswith("text/event-stream")

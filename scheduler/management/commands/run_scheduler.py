@@ -1,6 +1,7 @@
 """The scheduler process: the ONLY place APScheduler jobs are registered
 (never in AppConfig.ready(): runserver's autoreloader forks two processes and
-would double-schedule everything). Also hosts the Telegram long-poll thread.
+would double-schedule everything). Also hosts the Telegram long-poll thread
+and the listener for messages from other agents.
 
 All jobs live in a single MemoryJobStore; next_run_time is written back to Job
 rows by sync_jobs() after every cycle, so a restart restores misfire state
@@ -24,6 +25,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from chat import telegram
+from chat.peers import listen_forever
 from chat.poller import poll_forever
 from core import standing
 from scheduler.jobs import SYNC_INTERVAL_SEC, sync_jobs
@@ -79,6 +81,8 @@ class Command(BaseCommand):
             self.stdout.write("telegram poller started")
         else:
             self.stdout.write(self.style.WARNING("telegram not configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID); no chat"))
+
+        threading.Thread(target=listen_forever, name="peer-listener", daemon=True).start()
 
         self.stdout.write(self.style.SUCCESS(f"scheduler starting · re-sync every {SYNC_INTERVAL_SEC}s"))
         try:

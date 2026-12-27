@@ -1,6 +1,7 @@
 # The whole stack, on whichever machine runs it (the Mac, or the host of
-# docs/ops/HOST.md): db + migrate + scheduler + web (Django) + dashboard
-# (nginx serving the React build, proxying /api, /admin and /static to web).
+# docs/ops/HOST.md): db + migrate + scheduler + web (Django) + door
+# (other agents' way in, MCP over HTTP) + dashboard (nginx serving the React
+# build, proxying /api, /admin and /static to web and /mcp to door).
 # restart: always brings everything back with Docker after a reboot. Ports
 # on the machine, its own address only: 5435 Postgres (on the Mac 5432 is the
 # organism's, 5433 the investment engine's, 5434 the conflict map's), 8003
@@ -82,6 +83,11 @@ services:
     # Threaded workers: the dashboard holds /api/focus/stream open, and a sync
     # worker would be parked on it for as long as the screen is on.
     command: gunicorn config.wsgi -b 0.0.0.0:8003 --workers 2 --worker-class gthread --threads 8
+
+  door:
+    <<: *app
+    container_name: golaiet-door
+    command: python manage.py agent_door --host 0.0.0.0
 
   dashboard:
     build: ./dashboard

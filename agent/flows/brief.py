@@ -115,7 +115,7 @@ def run(job, run) -> dict:
         briefs = briefs.filter(created_at__gt=switched_off.created_at)
     recent = list(briefs.order_by("-created_at")[:UNANSWERED_IN_A_ROW])
     previous = recent[0] if recent else None
-    with conversation_turn:
+    with conversation_turn(conversation):
         conversation.refresh_from_db()
         result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
             prompt(life.today(), previous), system_prompt=SYSTEM_PROMPT,

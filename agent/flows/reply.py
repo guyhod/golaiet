@@ -39,7 +39,7 @@ def run(job, run, *, message_id: int) -> dict:
     message.job_run = run
     message.save(update_fields=["job_run"])
 
-    with conversation_turn:
+    with conversation_turn(conversation):
         conversation.refresh_from_db()
         result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
             prompt(message), system_prompt=SYSTEM_PROMPT, allowed_tools=ALLOWED_TOOLS, tools=TOOLS,

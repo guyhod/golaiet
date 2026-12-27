@@ -93,6 +93,25 @@ On the host, `.env` also names the public name in `DJANGO_ALLOWED_HOSTS`
 and, with `https://`, in `DJANGO_CSRF_TRUSTED_ORIGINS`. The public name is
 in no file of the repo.
 
+**Other agents** come in at `/mcp` of the same hostname, and the Access
+application stops them: they cannot sign in with an email. An agent outside
+the host sends two things, an Access service token (a policy of its own on
+the application, as for the smoke, one token for each agent) and its own
+token from `add_peer`:
+
+```bash
+docker compose exec scheduler python manage.py add_peer <name> --about "<who it is>"
+# on the agent's machine, when the agent is Claude Code:
+claude mcp add --transport http golaiet https://<the public name>/mcp \
+  --header "Authorization: Bearer <the agent's token>" \
+  --header "CF-Access-Client-Id: <id>" --header "CF-Access-Client-Secret: <secret>"
+```
+
+An Access service token opens the whole hostname, the dashboard and the
+read-only API included, which show the life board. To let an agent reach
+`/mcp` and nothing else, make a second Access application for the path
+`/mcp` and put the service token's policy on that one alone. Not tried yet.
+
 SSH over the tunnel reaches the host's own login, so the host takes keys
 alone (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). The Mac
 reaches it through `cloudflared` too, in `~/.ssh/config`:

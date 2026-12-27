@@ -162,6 +162,19 @@ Exit test: "What should I know from this week?" returns one message that
 covers every tracker with a change, nothing that did not change, and the
 week's total cost.
 
+## Beside the phases: other agents (2026-12-27)
+
+Build: the door (`/mcp`: `send_message`, `read_messages`), a token and two
+permissions for each agent, a conversation for each, the listener.
+
+Exit test:
+1. An agent with a token sends a question and collects the answer; the run starts within a second of the message.
+2. Two agents and Telegram are answered at the same time, and none sees another's messages.
+3. An agent without `sees_life` asks about a practice and learns nothing.
+
+Not in it: Golaiet writing to an agent first (it only answers), and an
+answer pushed to the agent (it collects).
+
 ## After Phase 5: the direction (not yet a phase)
 
 Guy's direction, stated 2026-11-11: conversations in Telegram will be many

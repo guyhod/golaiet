@@ -39,8 +39,9 @@ def released() -> bool:
 
 @pytest.fixture
 def started(monkeypatch, settings):
-    """run_scheduler up to the point where it would block: no poller, and a loop that returns at once."""
+    """run_scheduler up to the point where it would block: no poller, no listener, and a loop that returns at once."""
     settings.TELEGRAM_BOT_TOKEN = ""
+    monkeypatch.setattr(run_scheduler, "listen_forever", lambda: None)
     starts = []
     monkeypatch.setattr(BlockingScheduler, "start", lambda scheduler: starts.append(scheduler))
     return starts
@@ -162,6 +163,7 @@ def ticking(monkeypatch, settings):
     """run_scheduler with a loop that runs one sync tick and returns, and the hard exit stood in for.
     `before_the_tick` holds what happens to the database between the start and the tick."""
     settings.TELEGRAM_BOT_TOKEN = ""
+    monkeypatch.setattr(run_scheduler, "listen_forever", lambda: None)
     happened = {"exits": [], "shutdowns": [], "before_the_tick": lambda: None}
 
     def start(scheduler):
