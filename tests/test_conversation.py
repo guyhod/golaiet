@@ -66,7 +66,7 @@ def session(chat, monkeypatch, settings):
             self.model = model
 
         def run(self, prompt, **kwargs):
-            calls.append({"prompt": prompt, "model": self.model, "locked": flows.conversation_turn.locked(), **kwargs})
+            calls.append({"prompt": prompt, "model": self.model, "locked": flows.conversation_turn(Conversation.objects.get()).locked(), **kwargs})
             return AgentResult(text="Recorded: stretch, 2031-03-08.", session_id="11111111-1111-1111-1111-111111111111",
                                cost_usd=Decimal("0.01"))
 
@@ -81,7 +81,7 @@ def test_the_reply_is_told_when_the_message_was_sent_in_jerusalem(session, setti
     reply.run(run.job, run, message_id=inbound.pk)
     call = session[0]
     assert call["prompt"] == "[Sent Saturday 2031-03-08 08:22, Asia/Jerusalem time]\nStretched last night"
-    assert call["model"] == "stronger" and call["locked"] and not flows.conversation_turn.locked()
+    assert call["model"] == "stronger" and call["locked"] and not flows.conversation_turn(Conversation.objects.get()).locked()
     assert Conversation.objects.get().session_id.startswith("1111")
     Conversation.objects.update(conventions="- Distances are given in kilometres.")
     reply.run(run.job, run, message_id=poller.store_inbound(update(8, "Stretched")).pk)
@@ -498,7 +498,7 @@ def brief_run(job, monkeypatch, answer):
             pass
 
         def run(self, prompt, **kwargs):
-            calls.append({"prompt": prompt, "locked": flows.conversation_turn.locked(), **kwargs})
+            calls.append({"prompt": prompt, "locked": flows.conversation_turn(Conversation.objects.get()).locked(), **kwargs})
             return AgentResult(text=answer, session_id="33333333-3333-3333-3333-333333333333")
 
     monkeypatch.setattr(brief, "ClaudeRunner", Runner)

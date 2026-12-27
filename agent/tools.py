@@ -1,4 +1,4 @@
-"""The ten functions the agent may call. Registered as MCP
+"""The eleven functions the agent may call. Registered as MCP
 tools by `manage.py mcp_tools`; name, docstring and type hints become the tool
 name, description and schema the model sees. Each call is one short unit of
 ORM work; provenance (which run, which message) comes from the environment the
@@ -15,7 +15,8 @@ from django.conf import settings
 from django.core.validators import URLValidator
 from django.utils import timezone
 
-from chat.models import Message
+from chat import mcp_agents
+from chat.models import Message, MCPAgent
 from core import kinds, life
 from core.kinds import practice
 from core.models import Alert, Assessment, Focus, Observation, Tracker
@@ -30,6 +31,17 @@ def _run_id() -> int | None:
 def _message_id() -> int | None:
     value = os.environ.get("GOLAIET_MESSAGE_ID")
     return int(value) if value else None
+
+
+def _hides_life() -> bool:
+    """Whether this session answers an MCP agent that does not speak for the admin. Read from the message's
+    own row and not from the prompt: what a session cannot reach it cannot be talked into telling."""
+    return Message.objects.filter(pk=_message_id(), conversation__mcp_agent__speaks_for_admin=False).exists()
+
+
+def _trackers():
+    """The trackers this session may know of: every one, or all but the life trackers for such an agent."""
+    return Tracker.objects.exclude(kind__in=kinds.LIFE) if _hides_life() else Tracker.objects.all()
 
 
 def _local(moment: datetime) -> str:
@@ -160,7 +172,7 @@ def list_trackers(kind: str | None = None) -> list[dict]:
     # accepts as a tool result (25,000 tokens) once the country records were in.
     if kind:
         kinds.get(kind)
-    found = Tracker.objects.filter(kind=kind) if kind else Tracker.objects.all()
+    found = _trackers().filter(kind=kind) if kind else _trackers()
     rows = []
     for tracker in found:
         judged = tracker.assessments.order_by("-at").first()
@@ -171,7 +183,7 @@ def list_trackers(kind: str | None = None) -> list[dict]:
 
 def get_tracker(slug: str, observations: int = 20) -> dict:
     """One tracker in full: its brief, its last few assessments and its most recent observations (newest first)."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     recent = tracker.observations.select_related("tracker").order_by("-observed_at")[:max(0, observations)]
     judged = tracker.assessments.select_related("tracker").order_by("-at")[:5]
     return dict(_tracker_dict(tracker), brief=tracker.brief,
@@ -219,7 +231,7 @@ def update_tracker(slug: str, brief: str | None = None, cadence: str | None = No
     still recorded; archived), a new subject (the kind's fields in full, e.g. a stock's new good_below, a
     country's desk lenses; for a practice or a campaign only the fields that change, null to remove one), or a
     new title (a practice is renamed when its definition changes). Omitted fields are untouched."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     changed = []
     if title is not None:
@@ -265,7 +277,7 @@ def record_observation(slug: str, observed_at: str, source_url: str, summary: st
     is about one station; practice: {"retracts": id} to take back a wrong observation).
     A source_url already filed for this tracker is not filed again. For a practice the result carries day (the
     event day), previous_day (the event day before it) and days_between."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     payload = kind_module.validate_payload(payload or {})
     if not summary.strip():
@@ -285,7 +297,7 @@ def record_observation(slug: str, observed_at: str, source_url: str, summary: st
 def search_observations(query: str, slug: str | None = None, since: str | None = None, limit: int = 20) -> list[dict]:
     """Find observations whose summary contains the words in query (case-insensitive), across all
     trackers or one slug, optionally only since an ISO date. Newest first."""
-    found = Observation.objects.select_related("tracker")
+    found = Observation.objects.filter(tracker__in=_trackers()).select_related("tracker")
     for word in query.split():
         found = found.filter(summary__icontains=word)
     if slug:
@@ -310,7 +322,7 @@ def record_assessment(slug: str, state: dict, reason: str, evidence_ids: list[in
     A change of level raises an alert to Guy by the kind's rule; you need not raise one yourself. For a
     campaign the result carries on_board: false means the lane is recorded and not drawn (the map is full,
     or the lane is paused); say so in the reply."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     previous = tracker.assessments.order_by("-at").first()
     state = kind_module.validate_state(state, previous)
@@ -351,7 +363,7 @@ def raise_alert(slug: str, level: str, text: str) -> dict:
     """Tell Guy something about a tracker now, outside the level rule: one or two sentences with the date
     and source. level: one of the kind's levels. Not raised again while the tracker's latest alert is at the
     same level; the existing one is returned instead."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     if level not in kind_module.LEVELS:
         raise ValueError(f"level must be one of {', '.join(kind_module.LEVELS)}")
@@ -369,7 +381,7 @@ def set_focus(slug: str | None = None, view_params: dict | None = None, note: st
     every tracker. view_params: parameters of that view, if it takes any (a campaign: {"station": id} opens
     that station). note: one short line shown on screen with it, e.g. what Guy asked."""
     focus = Focus.current()
-    tracker = Tracker.objects.get(slug=slug) if slug else None
+    tracker = _trackers().get(slug=slug) if slug else None
     focus.tracker = tracker
     focus.view = tracker.view if tracker else Focus.OVERVIEW
     focus.view_params = view_params or {}
@@ -383,7 +395,7 @@ def add_note(slug: str, text: str) -> dict:
     """Append one line, dated the day his message was sent, to the lane's own file in Guy's vault. Only when he
     asks for a note: what a tracker records is not copied there. slug: a campaign whose subject names its file
     (Guy sets it; you cannot). text: the note, his words."""
-    tracker = Tracker.objects.get(slug=slug)
+    tracker = _trackers().get(slug=slug)
     if not text.strip():
         raise ValueError("text must not be empty")
     if not settings.VAULT_DIR:
@@ -411,5 +423,20 @@ def add_note(slug: str, text: str) -> dict:
     return {"file": tracker.subject["file"], "line": line.strip()}
 
 
+def message_agent(name: str, text: str) -> dict:
+    """Leave a message with another agent that Golaiet knows, when the admin asks for it. The agent collects it the next
+    time it looks; nothing wakes it. name: the agent's name (a name that is not known is refused, with the ones that
+    are). text: complete in itself, since the agent sees nothing else of this conversation."""
+    if not text.strip():
+        raise ValueError("text must not be empty")
+    known = MCPAgent.objects.filter(enabled=True).exclude(
+        conversation__in=Message.objects.filter(pk=_message_id()).values("conversation"))
+    agent = known.filter(name=name).first()
+    if agent is None:
+        raise ValueError(f"no other agent is named {name!r}; the ones known: {', '.join(known.values_list('name', flat=True)) or 'none'}")
+    written = mcp_agents.write(agent, text.strip(), _run_id())
+    return {"agent": agent.name, "message_id": written.pk, "last_seen_at": _local(agent.last_seen_at) if agent.last_seen_at else None}
+
+
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
-       record_assessment, raise_alert, set_focus, add_note)
+       record_assessment, raise_alert, set_focus, add_note, message_agent)

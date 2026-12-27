@@ -10,7 +10,10 @@ unanswered for weeks while everything else went on: after three delivered
 briefs in a row with no question taken up within 48 hours, the job switches
 itself off and says so once. Whether a message took up a question is a
 reading, so the session gives it, as one last line the flow strips before
-sending. It reads from the rows and not from what it remembers: the prompt
+sending. It goes out where the admin talks: in the conversation of the agent he
+talks through when there is one, where it counts as delivered once the agent
+collected it and is judged once 48 hours have passed since, and in Telegram
+otherwise. It reads from the rows and not from what it remembers: the prompt
 carries the previous brief as it was delivered and Guy's messages of the 48
 hours after it, so a session that was compacted, or whose own last brief was
 lost on the way, judges the same text.
@@ -25,12 +28,14 @@ import re
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.db.models import Q
+from django.utils import timezone
 
 from agent.flows import conversation_turn, outcome
-from agent.prompts import REPLY_SYSTEM_PROMPT as SYSTEM_PROMPT
+from agent.prompts import ADMIN_AGENT_SYSTEM_PROMPT, REPLY_SYSTEM_PROMPT
 from agent.runner import ClaudeRunner
-from chat import telegram
-from chat.models import Conversation, Message
+from chat import mcp_agents, telegram
+from chat.models import Conversation, Message, MCPAgent
 from core import kinds, life
 from core.kinds import campaign, practice
 from core.models import Tracker
@@ -83,11 +88,12 @@ def prompt(day: datetime.date, previous: Message | None) -> str:
         before = "No brief was delivered before this one: end with the line ANSWERED: first"
     else:
         zone = ZoneInfo(settings.TIME_ZONE)
+        arrived = previous.read_at or previous.created_at
         replies = Message.objects.filter(
             conversation=previous.conversation, direction=Message.Direction.IN,
-            sent_at__gt=previous.created_at, sent_at__lte=previous.created_at + ANSWER_WITHIN).order_by("sent_at")
+            sent_at__gt=arrived, sent_at__lte=arrived + ANSWER_WITHIN).order_by("sent_at")
         said = "\n".join(f"[{reply.sent_at.astimezone(zone):%A %H:%M}] {reply.text}" for reply in replies)
-        before = (f"Your previous brief, as it was delivered on {previous.created_at.astimezone(zone):%A %Y-%m-%d %H:%M}:\n"
+        before = (f"Your previous brief, as it was delivered on {arrived.astimezone(zone):%A %Y-%m-%d %H:%M}:\n"
                   f"<<<\n{previous.text}\n>>>\n"
                   f"Guy's messages in the 48 hours after it:\n<<<\n{said or '(none)'}\n>>>\n"
                   "Judge from these two blocks alone, not from what you remember: if one of his messages took up one "
@@ -105,20 +111,24 @@ def prompt(day: datetime.date, previous: Message | None) -> str:
 
 
 def run(job, run) -> dict:
-    conversation = Conversation.objects.filter(chat_id=str(settings.TELEGRAM_CHAT_ID)).first()
+    agent = MCPAgent.admins()
+    conversation = mcp_agents.conversation_with(agent) if agent else Conversation.objects.filter(chat_id=str(settings.TELEGRAM_CHAT_ID)).first()
     if conversation is None or not Tracker.objects.filter(kind__in=kinds.LIFE).exists():
         return {"summary": "skipped: no conversation or no life trackers yet"}
-    sent = Message.objects.filter(job_run__job=job, direction=Message.Direction.OUT, telegram_message_id__isnull=False)
-    switched_off = sent.filter(text=SWITCHED_OFF).order_by("-created_at").first()
+    written = Message.objects.filter(conversation=conversation, job_run__job=job, direction=Message.Direction.OUT)
+    # Delivered: by Telegram, or collected by the agent long enough ago for its 48 hours to be over.
+    sent = written.filter(Q(telegram_message_id__isnull=False) | Q(read_at__lte=timezone.now() - ANSWER_WITHIN))
+    # The notice counts from when it was left with the agent: the job went off then, collected or not.
+    switched_off = (written if agent else sent).filter(text=SWITCHED_OFF).order_by("-created_at").first()
     briefs = sent.exclude(text=SWITCHED_OFF)
     if switched_off:
         briefs = briefs.filter(created_at__gt=switched_off.created_at)
     recent = list(briefs.order_by("-created_at")[:UNANSWERED_IN_A_ROW])
     previous = recent[0] if recent else None
-    with conversation_turn:
+    with conversation_turn(conversation):
         conversation.refresh_from_db()
         result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
-            prompt(life.today(), previous), system_prompt=SYSTEM_PROMPT,
+            prompt(life.today(), previous), system_prompt=ADMIN_AGENT_SYSTEM_PROMPT if agent else REPLY_SYSTEM_PROMPT,
             allowed_tools=ALLOWED_TOOLS, tools=TOOLS, resume=conversation.session_id or None,
             env={"GOLAIET_JOB_RUN_ID": run.pk})
         if result.session_id:
@@ -143,10 +153,11 @@ def run(job, run) -> dict:
         return dict(report, failed=True, summary="the session gave a verdict and no brief; nothing was sent")
     text = SWITCHED_OFF if switch_off else written
     outgoing = Message.objects.create(conversation=conversation, direction=Message.Direction.OUT, text=text, job_run=run)
-    outgoing.telegram_message_id = telegram.send(text, chat_id=conversation.chat_id)
-    outgoing.save(update_fields=["telegram_message_id"])
-    delivered = "delivered" if outgoing.telegram_message_id else "not delivered"
-    if switch_off and not outgoing.telegram_message_id:
+    if agent is None:
+        outgoing.telegram_message_id = telegram.send(text, chat_id=conversation.chat_id)
+        outgoing.save(update_fields=["telegram_message_id"])
+    delivered = "left with the agent" if agent else "delivered" if outgoing.telegram_message_id else "not delivered"
+    if switch_off and delivered == "not delivered":
         # Off without a word would look like a brief that simply stopped coming: the job stays on
         # and the run fails, which is announced like any failed run.
         return dict(report, failed=True, summary="the switch-off notice did not send; the brief stays on")

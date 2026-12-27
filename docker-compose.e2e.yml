@@ -37,6 +37,13 @@ services:
       # The in-stack check pulls through nginx by the dashboard's name on the compose network.
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,dashboard
 
+  door:
+    container_name: golaiet-e2e-door
+    restart: "no"
+    environment:
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,door
+    ports: !reset []
+
   dashboard:
     container_name: golaiet-e2e-dashboard
     restart: "no"

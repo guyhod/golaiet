@@ -1,13 +1,50 @@
-"""The Telegram side: one Conversation per chat, every Message in and out.
-The conversation row carries the Claude session id, so the agent resumes
-where the thread left off."""
+"""The conversations: the admin's own over Telegram, and one with each agent that
+was given a token (an MCPAgent). Every Message in and out is a row. The
+conversation row carries the Claude session id, so the agent resumes where the
+thread left off."""
 from django.db import models
 from django.utils import timezone
+
+
+class MCPAgent(models.Model):
+    """An agent that may talk to Golaiet over MCP (chat/door.py). Its token is what says who it is.
+    One agent may speak for the admin, and it reaches everything he does. Every other one asks
+    questions: it changes nothing, and the life trackers do not exist for it.
+    Which of the two it is, is settled when it is made: a session and a conversation that had full
+    access hold what they were shown. To change it, turn the agent off and make another."""
+    name = models.SlugField(max_length=40, unique=True)
+    about = models.TextField(blank=True, help_text="Who this agent is, in a sentence. Golaiet reads it with every message.")
+    # Only the hash is kept: a dump of this database opens nobody's door.
+    token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    enabled = models.BooleanField(default=True, help_text="Off: the token opens nothing, and its waiting messages are not handled.")
+    speaks_for_admin = models.BooleanField(default=False, help_text="The admin talks with Golaiet through this agent: full access, and "
+                                           "it gets the alerts and the Friday brief. One agent at most. Off: questions only, "
+                                           "and nothing of the life trackers.")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "MCP agent"
+        constraints = [models.UniqueConstraint(fields=["speaks_for_admin"], condition=models.Q(speaks_for_admin=True, enabled=True),
+                                               name="one_agent_speaks_for_admin",
+                                               violation_error_message="Another agent already speaks for the admin: turn that off first.")]
+
+    def __str__(self):
+        return self.name
+
+    @classmethod
+    def admins(cls) -> "MCPAgent | None":
+        """The agent the admin talks through, if there is one."""
+        return cls.objects.filter(speaks_for_admin=True, enabled=True).first()
 
 
 class Conversation(models.Model):
     channel = models.CharField(max_length=20, default="telegram")
     chat_id = models.CharField(max_length=64, unique=True)
+    # PROTECT: a conversation that lost its agent would read as the admin's own. An agent is turned off, not deleted.
+    mcp_agent = models.OneToOneField(MCPAgent, null=True, blank=True, on_delete=models.PROTECT, related_name="conversation",
+                                     help_text="The agent on the other side; empty for the admin's own conversation.")
     session_id = models.CharField(max_length=64, blank=True, help_text="Claude CLI session for --resume.")
     # Guy's own rules for every report.
     # A row and not prompt text: they are his to edit, and a practice the agent creates in
@@ -37,6 +74,8 @@ class Message(models.Model):
     # The poller resumes from the highest update id it has stored, so a restart
     # never re-reads an update and never skips one. The field is the offset.
     telegram_update_id = models.BigIntegerField(null=True, blank=True, unique=True)
+    read_at = models.DateTimeField(null=True, blank=True, help_text="Between Golaiet and an MCP agent: when the one it was "
+                                   "written to took it up. Empty on what still waits. Unused for Telegram, which delivers.")
     job_run = models.ForeignKey("scheduler.JobRun", null=True, blank=True, on_delete=models.SET_NULL,
                                 related_name="messages", help_text="The run that produced (out) or handled (in) it.")
     created_at = models.DateTimeField(auto_now_add=True)

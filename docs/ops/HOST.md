@@ -93,6 +93,33 @@ On the host, `.env` also names the public name in `DJANGO_ALLOWED_HOSTS`
 and, with `https://`, in `DJANGO_CSRF_TRUSTED_ORIGINS`. The public name is
 in no file of the repo.
 
+**Other agents** come in by a public name of their own, on the same tunnel:
+one more public hostname of type HTTP to `localhost:8004`. That port is the
+door alone, and the door serves nothing without an agent's token, so this
+name takes no Access application. Not tried yet. In order:
+
+1. The code is deployed (`make deploy`), and the name is added to
+   `DJANGO_ALLOWED_HOSTS` in the host's `.env`; without it the door answers
+   421. Then `docker compose up -d door`.
+2. In Cloudflare's dashboard the public hostname is added. Its bot
+   protection must let the name through: an agent cannot pass a challenge.
+3. A check from anywhere: `curl -i -X POST https://<the agents' name>/mcp`
+   answers 401.
+4. For each agent, a token, and the address and token given to it:
+
+```bash
+docker compose exec scheduler python manage.py add_mcp_agent <name> --about "<who it is>"
+# the one the admin talks through:
+docker compose exec scheduler python manage.py add_mcp_agent <name> --about "<who it is>" --speaks-for-admin
+# on the agent's machine, when the agent is Claude Code:
+claude mcp add --transport http golaiet https://<the agents' name>/mcp --header "Authorization: Bearer <the token>"
+```
+
+An agent has to be able to send a fixed header. Claude Code can. In the
+Claude apps (web, desktop, phone) request headers are a beta that not every
+account has; without it they connect only by an OAuth sign-in, which the
+door does not have.
+
 SSH over the tunnel reaches the host's own login, so the host takes keys
 alone (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). The Mac
 reaches it through `cloudflared` too, in `~/.ssh/config`:
@@ -190,7 +217,9 @@ endpoint and no scheduler's lock.
    `web` read them.
 3. On the Mac: hand its dashboard (`127.0.0.1:8003`) on to the private
    network, as the host's is.
-4. On the Mac: **remove** the scheduler, `docker compose rm --stop --force scheduler`.
+4. On the Mac: **remove** the scheduler, `docker compose rm --stop --force scheduler door`.
+   The door goes with it: a message an agent sends after the dump was taken
+   would be in the old database alone.
    Not `stop`: every service has `restart: always`, and a stopped container
    starts again when Docker does. Wait first until no run is running (the
    admin's job runs, or the refusal in the next step tells you).
@@ -208,7 +237,7 @@ endpoint and no scheduler's lock.
 Needs nothing of this code on the source: only a dump taken with the tools
 it has.
 
-1. On the Mac: remove the scheduler as in step 4 above, after the last run
+1. On the Mac: remove the scheduler and the door as in step 4 above, after the last run
    has ended.
 2. On the Mac, the one line the old nightly script ran:
 
@@ -370,7 +399,7 @@ are readable by their owner only: a dump holds every row.
 that is up:
 
 ```bash
-docker compose rm --stop --force scheduler
+docker compose rm --stop --force scheduler door
 docker compose run --rm scheduler python manage.py pull_db /backups/<the dump> --takeover --replace
 docker compose up -d
 ```
