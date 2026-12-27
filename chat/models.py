@@ -9,7 +9,9 @@ from django.utils import timezone
 class MCPAgent(models.Model):
     """An agent that may talk to Golaiet over MCP (chat/door.py). Its token is what says who it is.
     One agent may speak for the admin, and it reaches everything he does. Every other one asks
-    questions: it changes nothing, and the life trackers do not exist for it."""
+    questions: it changes nothing, and the life trackers do not exist for it.
+    Which of the two it is, is settled when it is made: a session and a conversation that had full
+    access hold what they were shown. To change it, turn the agent off and make another."""
     name = models.SlugField(max_length=40, unique=True)
     about = models.TextField(blank=True, help_text="Who this agent is, in a sentence. Golaiet reads it with every message.")
     # Only the hash is kept: a dump of this database opens nobody's door.
@@ -24,7 +26,7 @@ class MCPAgent(models.Model):
     class Meta:
         ordering = ["name"]
         verbose_name = "MCP agent"
-        constraints = [models.UniqueConstraint(fields=["speaks_for_admin"], condition=models.Q(speaks_for_admin=True),
+        constraints = [models.UniqueConstraint(fields=["speaks_for_admin"], condition=models.Q(speaks_for_admin=True, enabled=True),
                                                name="one_agent_speaks_for_admin",
                                                violation_error_message="Another agent already speaks for the admin: turn that off first.")]
 
@@ -72,8 +74,8 @@ class Message(models.Model):
     # The poller resumes from the highest update id it has stored, so a restart
     # never re-reads an update and never skips one. The field is the offset.
     telegram_update_id = models.BigIntegerField(null=True, blank=True, unique=True)
-    read_at = models.DateTimeField(null=True, blank=True, help_text="When the agent it was written to collected it. "
-                                   "Unused for Telegram, which delivers.")
+    read_at = models.DateTimeField(null=True, blank=True, help_text="Between Golaiet and an MCP agent: when the one it was "
+                                   "written to took it up. Empty on what still waits. Unused for Telegram, which delivers.")
     job_run = models.ForeignKey("scheduler.JobRun", null=True, blank=True, on_delete=models.SET_NULL,
                                 related_name="messages", help_text="The run that produced (out) or handled (in) it.")
     created_at = models.DateTimeField(auto_now_add=True)

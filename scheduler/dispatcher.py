@@ -85,4 +85,4 @@ def _notify_failure(job: Job, run: JobRun) -> None:
     from chat import mcp_agents   # here, since the listener in it calls execute_job
     notice = f"⚠️ {job.name} failed: {run.summary[:500]}"
     telegram.send(notice)
-    mcp_agents.update_admin_agent(notice, run)
+    mcp_agents.update_admin_agent(notice)

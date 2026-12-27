@@ -88,7 +88,7 @@ docker compose exec scheduler python manage.py add_mcp_agent robot --about "The 
 It prints the token, once; the database keeps only a hash of it. The agent
 may then ask about anything tracked except the life trackers, and change
 nothing. `--speaks-for-admin` makes it the one agent the admin talks through,
-with full access. The admin site (MCP agents) turns an agent off, and
+with full access; that is settled when it is made. The admin site (MCP agents) turns an agent off, and
 `--new-token` replaces a token. The public name is in
 [docs/ops/HOST.md](docs/ops/HOST.md).
 
@@ -107,7 +107,7 @@ and swapped in by name; the database that was there is kept under a dated
 name. The result is a marked copy unless `--takeover` is given:
 
 ```bash
-docker compose rm --stop --force scheduler
+docker compose rm --stop --force scheduler door
 docker compose run --rm scheduler python manage.py pull_db /backups/<the dump> --takeover --replace
 docker compose up -d
 ```

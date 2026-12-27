@@ -11,6 +11,7 @@ change nothing."""
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.utils import timezone
 
 from agent.flows import conversation_turn, outcome, reply
 from agent.prompts import ADMIN_AGENT_SYSTEM_PROMPT, MCP_AGENT_REPLY_SYSTEM_PROMPT
@@ -34,7 +35,7 @@ def prompt(message: Message) -> str:
     sent = message.sent_at.astimezone(ZoneInfo(settings.TIME_ZONE))
     about = f": {' '.join(agent.about.split())}" if agent.about.strip() else ""
     standing = admin_conventions() if agent.speaks_for_admin else ""
-    written = [f"<<<\n{earlier.text}\n>>>" for earlier in mcp_agents.written_unasked(message)]
+    written = [f"<<<\n{text}\n>>>" for text in mcp_agents.written_unasked(message)]
     unasked = "[Since its previous message you wrote to it on your own:\n" + "\n".join(written) + "]\n" if written else ""
     return f"[Sent {sent:%A %Y-%m-%d %H:%M}, {settings.TIME_ZONE} time, by the agent {agent.name}{about}]\n{standing}{unasked}{message.text}"
 
@@ -42,11 +43,12 @@ def prompt(message: Message) -> str:
 def run(job, run, *, message_id: int) -> dict:
     message = Message.objects.select_related("conversation__mcp_agent").get(pk=message_id)
     conversation = message.conversation
-    message.job_run = run
-    message.save(update_fields=["job_run"])
+    message.job_run, message.read_at = run, timezone.now()
+    message.save(update_fields=["job_run", "read_at"])
 
     admins = conversation.mcp_agent.speaks_for_admin
     with conversation_turn(conversation):
+        conversation.refresh_from_db(fields=["session_id"])   # the brief may have moved it while this waited
         result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
             prompt(message), system_prompt=ADMIN_AGENT_SYSTEM_PROMPT if admins else MCP_AGENT_REPLY_SYSTEM_PROMPT,
             # No built-in tools for the others: an agent that wants the web has its own.

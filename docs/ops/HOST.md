@@ -217,7 +217,9 @@ endpoint and no scheduler's lock.
    `web` read them.
 3. On the Mac: hand its dashboard (`127.0.0.1:8003`) on to the private
    network, as the host's is.
-4. On the Mac: **remove** the scheduler, `docker compose rm --stop --force scheduler`.
+4. On the Mac: **remove** the scheduler, `docker compose rm --stop --force scheduler door`.
+   The door goes with it: a message an agent sends after the dump was taken
+   would be in the old database alone.
    Not `stop`: every service has `restart: always`, and a stopped container
    starts again when Docker does. Wait first until no run is running (the
    admin's job runs, or the refusal in the next step tells you).
@@ -235,7 +237,7 @@ endpoint and no scheduler's lock.
 Needs nothing of this code on the source: only a dump taken with the tools
 it has.
 
-1. On the Mac: remove the scheduler as in step 4 above, after the last run
+1. On the Mac: remove the scheduler and the door as in step 4 above, after the last run
    has ended.
 2. On the Mac, the one line the old nightly script ran:
 
@@ -397,7 +399,7 @@ are readable by their owner only: a dump holds every row.
 that is up:
 
 ```bash
-docker compose rm --stop --force scheduler
+docker compose rm --stop --force scheduler door
 docker compose run --rm scheduler python manage.py pull_db /backups/<the dump> --takeover --replace
 docker compose up -d
 ```

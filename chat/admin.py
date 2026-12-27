@@ -1,21 +1,27 @@
+from django import forms
 from django.contrib import admin
 
 from .models import Conversation, Message, MCPAgent
 
 
+class MCPAgentForm(forms.ModelForm):
+    def clean(self):
+        cleaned = super().clean()
+        # The model's own constraint is not checked here, since the form does not carry speaks_for_admin.
+        already = MCPAgent.admins()
+        if cleaned.get("enabled") and self.instance.speaks_for_admin and already not in (None, self.instance):
+            self.add_error("enabled", f"{already} already speaks for the admin: turn that off first.")
+        return cleaned
+
+
 @admin.register(MCPAgent)
 class MCPAgentAdmin(admin.ModelAdmin):
+    form = MCPAgentForm
     list_display = ("name", "enabled", "speaks_for_admin", "last_seen_at", "created_at")
-    readonly_fields = ("last_seen_at", "created_at")
+    readonly_fields = ("name", "speaks_for_admin", "last_seen_at", "created_at")   # the first two: settled by add_mcp_agent
 
     def has_add_permission(self, request):
         return False   # `manage.py add_mcp_agent` makes one: it prints the token, once
-
-    def save_model(self, request, agent, form, change):
-        super().save_model(request, agent, form, change)
-        if "speaks_for_admin" in form.changed_data:
-            # The session remembers what it was shown while it had full access: the next message opens a new one.
-            Conversation.objects.filter(mcp_agent=agent).update(session_id="")
 
 
 @admin.register(Conversation)

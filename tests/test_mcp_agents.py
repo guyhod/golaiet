@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -17,6 +18,7 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
+from django.db.models import F
 
 from agent import tools
 from agent.flows import brief, mcp_agent_reply, reply
@@ -140,15 +142,28 @@ def test_the_life_trackers_do_not_exist_for_an_agent(tracker, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_an_agent_that_no_longer_speaks_for_the_admin_starts_a_new_session(session, admin_client):
-    agent = connect(speaks_for_admin=True)
-    mcp_agents.receive(agent, "Hello")
-    answer_all()
-    answered = admin_client.post(f"/admin/chat/mcpagent/{agent.pk}/change/", {"name": agent.name, "about": "", "enabled": "on"})
-    assert answered.status_code == 302 and not MCPAgent.objects.get().speaks_for_admin
-    mcp_agents.receive(agent, "What do you remember?")
-    answer_all()
-    assert session[1]["resume"] is None and session[1]["tools"] == []
+def test_full_access_is_settled_when_the_agent_is_made(admin_client, settings):
+    settings.STORAGES = {"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
+    first, asks = connect("first", speaks_for_admin=True), connect("asks")
+    for agent in (first, asks):   # a form that tries to turn each into the other, and to rename it
+        admin_client.post(f"/admin/chat/mcpagent/{agent.pk}/change/", {
+            "name": "renamed", "about": "", "enabled": "on", **({} if agent.speaks_for_admin else {"speaks_for_admin": "on"})})
+    assert dict(MCPAgent.objects.values_list("name", "speaks_for_admin")) == {"first": True, "asks": False}
+    admin_client.post(f"/admin/chat/mcpagent/{first.pk}/change/", {"about": ""})
+    assert MCPAgent.admins() is None
+    assert connect("second", speaks_for_admin=True) == MCPAgent.admins(), "one that is off leaves the place free"
+    refused = admin_client.post(f"/admin/chat/mcpagent/{first.pk}/change/", {"about": "", "enabled": "on"})
+    assert "second already speaks for the admin" in refused.content.decode()
+
+
+@pytest.mark.django_db
+def test_a_name_that_was_freed_can_be_used_by_another_agent():
+    old = connect("robot")
+    mcp_agents.receive(old, "Hello")
+    MCPAgent.objects.filter(pk=old.pk).update(name="retired")
+    new = connect("robot")
+    mcp_agents.receive(new, "Hello")
+    assert mcp_agents.conversation_with(new) != mcp_agents.conversation_with(old)
 
 
 # ---------------- Golaiet writes first, and the agent the admin talks through ----------------
@@ -205,21 +220,72 @@ def test_alerts_and_failure_notices_reach_the_admins_agent_and_a_copy_tells_nobo
 
 
 @pytest.mark.django_db
-def test_the_friday_brief_goes_to_the_admins_agent_and_one_that_was_not_collected_is_not_judged(monkeypatch):
+def test_an_alert_is_retried_until_telegram_takes_it_and_is_left_with_the_agent_once(tracker, monkeypatch):
     secretary = connect("secretary", speaks_for_admin=True)
+    Alert.objects.create(tracker=tracker, text="VRAM: quiet → watch.")
+    monkeypatch.setattr(telegram, "configured", lambda: True)
+    monkeypatch.setattr(telegram, "send", lambda text, **kw: None)
+    assert alerts.retry() == 0 == alerts.retry()
+    monkeypatch.setattr(telegram, "send", lambda text, **kw: 5)
+    assert alerts.retry() == 1 and len(mcp_agents.collect(secretary)["messages"]) == 1
+    monkeypatch.setattr(telegram, "configured", lambda: False)
+    monkeypatch.setattr(telegram, "send", lambda text, **kw: None)
+    Alert.objects.create(tracker=tracker, text="Written while the scheduler stopped.")
+    assert alerts.retry() == 1, "with Telegram gone the agent alone is enough"
+
+
+@pytest.fixture
+def friday(monkeypatch):
+    """The brief job, an admin's agent, and what each session was asked."""
     tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01"}, "Ten minutes count.")
-    monkeypatch.setattr(telegram, "send", lambda text, **kw: pytest.fail("the admin talks through his agent"))
-    prompts = []
-    monkeypatch.setattr(brief.ClaudeRunner, "run", lambda self, prompt, **kw: prompts.append(prompt) or AgentResult(
-        text="1. Stretch more?\nANSWERED: no", session_id=SESSION))
+    monkeypatch.setattr(telegram, "send", lambda text, **kw: None)
+    prompts, says = [], {"result": AgentResult(text="1. Stretch more?\nANSWERED: no", session_id=SESSION)}
+    monkeypatch.setattr(brief.ClaudeRunner, "run", lambda self, prompt, **kw: prompts.append(prompt) or says["result"])
     job = Job.objects.create(name="brief", kind="digest", target="agent.flows.brief.run")
+    return job, connect("secretary", speaks_for_admin=True), prompts, says
+
+
+def a_week_passes():
+    Message.objects.update(created_at=F("created_at") - timedelta(days=7), read_at=F("read_at") - timedelta(days=7),
+                           sent_at=F("sent_at") - timedelta(days=7))
+
+
+@pytest.mark.django_db
+def test_the_friday_brief_goes_to_the_admins_agent_and_is_judged_once_its_time_to_answer_is_over(friday):
+    job, secretary, prompts, _ = friday
     assert "left with the agent" in execute_job(job).summary
+    a_week_passes()
     execute_job(job)
-    assert "No brief was delivered before this one" in prompts[1]
+    assert "No brief was delivered before this one" in prompts[1], "nobody collected the first"
     assert [message["text"] for message in mcp_agents.collect(secretary)["messages"]] == ["1. Stretch more?"] * 2
     mcp_agents.receive(secretary, "He says: yes, more")
     execute_job(job)
-    assert "yes, more" in prompts[2]
+    assert "No brief was delivered before this one" in prompts[2], "collected a moment ago: there is still time to answer"
+    a_week_passes()
+    execute_job(job)
+    assert "yes, more" in prompts[3]
+
+
+@pytest.mark.django_db
+def test_a_notice_that_the_brief_failed_is_not_a_brief_and_a_switch_off_starts_the_count_again(friday):
+    job, secretary, prompts, says = friday
+    brief_said, says["result"] = says["result"], AgentResult(text="usage limit reached", is_error=True)
+    execute_job(job)
+    assert mcp_agents.collect(secretary)["messages"][0]["text"].startswith("⚠️ brief failed")
+    a_week_passes()
+    says["result"] = brief_said
+    for _ in range(3):
+        execute_job(job)
+        mcp_agents.collect(secretary)
+        a_week_passes()
+    assert "No brief was delivered before this one" in prompts[1] and "brief failed" not in prompts[1]
+    execute_job(job)
+    job.refresh_from_db()
+    assert not job.enabled and Message.objects.filter(text=brief.SWITCHED_OFF, read_at__isnull=True).exists()
+    job.enabled = True
+    job.save()
+    execute_job(job)
+    assert "No brief was delivered before this one" in prompts[-1] and Job.objects.get(name="brief").enabled
 
 
 # ---------------- when it goes wrong ----------------
@@ -236,6 +302,29 @@ def test_a_run_that_fails_still_answers_and_is_not_started_again(session, monkey
     walled, broken = (message["text"] for message in mcp_agents.collect(robot)["messages"])
     assert "usage limit reached" in walled and broken == mcp_agents.NOT_ANSWERED
     assert not mcp_agents._waiting().exists() and JobRun.objects.filter(status="failed").count() == 2
+    JobRun.objects.all().delete()
+    assert not mcp_agents._waiting().exists(), "a message whose run was cleared away is still handled"
+
+
+@pytest.mark.django_db
+def test_the_admins_agent_is_told_when_its_message_was_half_handled_beside_the_failure_notice(session):
+    secretary = connect("secretary", speaks_for_admin=True)
+    sent = mcp_agents.receive(secretary, "Hello")
+    Job.objects.update(target="agent.flows.no_such_flow.run")
+    answer_all()
+    notice, told = mcp_agents.collect(secretary)["messages"]
+    assert notice["text"].startswith("⚠️ mcp_agent_reply failed") and notice["answers_message_id"] is None
+    assert told["text"] == mcp_agents.NOT_ANSWERED and told["answers_message_id"] == sent["message_id"]
+
+
+@pytest.mark.django_db
+def test_a_long_silence_brings_the_latest_messages_and_not_all_of_them():
+    robot = connect()
+    for number in range(30):
+        mcp_agents.write(robot, f"{number:02} " + "x" * 997)
+    mcp_agents.receive(robot, "Hello")
+    unasked = mcp_agents.written_unasked(Message.objects.get(direction="in"))
+    assert [text[:2] for text in unasked] == [str(number) for number in range(20, 30)]
 
 
 @pytest.mark.django_db
@@ -243,7 +332,7 @@ def test_a_message_a_stopped_scheduler_left_half_handled_is_answered_and_not_run
     robot = connect()
     mcp_agents.receive(robot, "Half handled")
     run = JobRun.objects.create(job=Job.objects.get(), status="running")
-    Message.objects.update(job_run=run)
+    Message.objects.update(job_run=run, read_at=run.started_at)
     mcp_agents.receive(robot, "Still waits")
     mcp_agents.close_interrupted()
     run.refresh_from_db()
@@ -268,7 +357,7 @@ def test_the_desk_keeps_a_conversation_in_order_and_two_side_by_side(monkeypatch
         in_hand.append(message.conversation_id)
         time.sleep(0.05)
         in_hand.remove(message.conversation_id)
-        Message.objects.filter(pk=message.pk).update(job_run=JobRun.objects.create(job=job, status="done"))
+        Message.objects.filter(pk=message.pk).update(read_at=message.created_at)
     monkeypatch.setattr(mcp_agents, "answer", flow)
     for text in ("robot 1", "robot 2", "robot 3"):
         mcp_agents.receive(robot, text)

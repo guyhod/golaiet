@@ -6,7 +6,7 @@ A message arrives in one process (the door, chat/door.py) and is answered in
 another (the scheduler, which alone runs sessions). Between them is the row,
 and a Postgres notification that says it is there: the listener wakes on it at
 once, and looks at the rows again every half minute in case one was missed. A
-message with no job run is one that waits, so nothing is lost while the
+message nobody has taken up (read_at is empty) waits, so nothing is lost while the
 scheduler is down."""
 import hashlib
 import logging
@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 from django.db import close_old_connections, connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from core import backup, standing
@@ -32,7 +33,9 @@ LOOK_AGAIN_SEC = 30
 RETRY_DELAY_SEC = 10
 # Agents answered side by side; each is a CLI process with a tool server of its own.
 AT_ONCE = 3
+# The prompt is one argument of the CLI's command line, which Linux caps at 128 KB: these two fit together.
 LONGEST_TEXT = 20_000
+MOST_UNASKED = 10_000
 
 NOT_ANSWERED = ("Golaiet stopped while it was handling this message. Part of what it asked for may have been recorded: "
                 "ask before you send it again.")
@@ -57,7 +60,7 @@ def agent_of(token: str) -> MCPAgent | None:
 
 
 def conversation_with(agent: MCPAgent) -> Conversation:
-    return Conversation.objects.get_or_create(mcp_agent=agent, defaults={"channel": "agent", "chat_id": f"agent:{agent.name}"})[0]
+    return Conversation.objects.get_or_create(mcp_agent=agent, defaults={"channel": "agent", "chat_id": f"agent:{agent.pk}"})[0]
 
 
 def receive(agent: MCPAgent, text: str) -> dict:
@@ -84,23 +87,37 @@ def write(agent: MCPAgent, text: str, run_id: int | None = None) -> Message:
     return Message.objects.create(conversation=conversation_with(agent), direction=Message.Direction.OUT, text=text, job_run_id=run_id)
 
 
-def update_admin_agent(text: str, run=None) -> Message | None:
+def update_admin_agent(text: str, once_since=None) -> Message | None:
     """Leave something for the admin with the agent he talks through. None when there is no such agent, or when
-    this database is a copy, which tells nobody anything."""
+    this database is a copy, which tells nobody anything. `once_since`: when the same text was left since then,
+    that one stands. No run is named on it: a message that names a run is that run's reply, or its brief."""
     agent = MCPAgent.admins()
     if agent is None or standing.copy_mark() is not None:
         return None
-    return write(agent, text, run.pk if run else None)
+    if once_since:
+        left = conversation_with(agent).messages.filter(direction=Message.Direction.OUT, text=text, created_at__gte=once_since).first()
+        if left:
+            return left
+    return write(agent, text)
 
 
-def written_unasked(message: Message):
-    """What Golaiet wrote in the conversation on its own between the agent's previous message and this one.
-    Another session wrote it, so the one that reads the answer has not seen it."""
+def written_unasked(message: Message) -> list[str]:
+    """What Golaiet wrote in the conversation on its own between the agent's previous message and this one,
+    oldest first. Another session wrote it, so the one that reads the answer has not seen it. The latest
+    MOST_UNASKED characters of it: an agent that was silent for months would otherwise bring them all."""
     heard = message.conversation.messages.filter(direction=Message.Direction.IN)
     before = heard.filter(created_at__lt=message.created_at).order_by("-created_at").first()
     unasked = message.conversation.messages.filter(direction=Message.Direction.OUT, created_at__lt=message.created_at).exclude(
         job_run__in=heard.filter(job_run__isnull=False).values("job_run"))
-    return (unasked.filter(created_at__gt=before.created_at) if before else unasked).order_by("created_at")
+    if before:
+        unasked = unasked.filter(created_at__gt=before.created_at)
+    texts, room = [], MOST_UNASKED
+    for text in unasked.order_by("-created_at").values_list("text", flat=True).iterator():
+        if room <= 0:
+            break
+        texts.append(text[:room])
+        room -= len(text)
+    return texts[::-1]
 
 
 def collect(agent: MCPAgent, again: int = 0) -> dict:
@@ -111,8 +128,8 @@ def collect(agent: MCPAgent, again: int = 0) -> dict:
     with transaction.atomic():
         # Counted before the replies are read: a reply that lands in between is then collected and still
         # counted, which costs one empty look. The other way round it would be neither.
-        unanswered = conversation.messages.filter(direction=Message.Direction.IN).exclude(
-            job_run__status__in=[JobRun.Status.DONE, JobRun.Status.FAILED]).count()
+        unanswered = conversation.messages.filter(direction=Message.Direction.IN).filter(
+            Q(read_at__isnull=True) | Q(job_run__status=JobRun.Status.RUNNING)).count()
         waiting = list(outgoing.filter(read_at__isnull=True).select_for_update().order_by("created_at"))
         earlier = list(outgoing.filter(read_at__isnull=False).order_by("-created_at")[:max(0, min(again, 50))])
         outgoing.filter(pk__in=[message.pk for message in waiting]).update(read_at=timezone.now())
@@ -127,7 +144,7 @@ def collect(agent: MCPAgent, again: int = 0) -> dict:
 # ---------------- the listener, in the scheduler ----------------
 
 def _waiting():
-    return Message.objects.filter(direction=Message.Direction.IN, job_run__isnull=True, conversation__mcp_agent__enabled=True)
+    return Message.objects.filter(direction=Message.Direction.IN, read_at__isnull=True, conversation__mcp_agent__enabled=True)
 
 
 def answer(message: Message, job: Job) -> None:
@@ -135,7 +152,7 @@ def answer(message: Message, job: Job) -> None:
     run = execute_job(job, message_id=message.pk)
     # The flow does both itself; this is for a run that broke before it could, which would otherwise be
     # started again on every look and leave the agent waiting for a reply nobody writes.
-    Message.objects.filter(pk=message.pk, job_run__isnull=True).update(job_run=run)
+    Message.objects.filter(pk=message.pk, read_at__isnull=True).update(job_run=run, read_at=timezone.now())
     if run.status == JobRun.Status.FAILED and not run.messages.filter(
             direction=Message.Direction.OUT, conversation=message.conversation_id).exists():
         Message.objects.create(conversation=message.conversation, direction=Message.Direction.OUT, text=NOT_ANSWERED, job_run=run)

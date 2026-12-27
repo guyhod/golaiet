@@ -1,5 +1,6 @@
 """Alert delivery: to Telegram, and to the agent the admin talks through when there
-is one; landing in either is delivered. A flow calls deliver(run) once its session has exited and
+is one. While Telegram is on, landing there is what counts as delivered: a
+message left with an agent waits until it looks. A flow calls deliver(run) once its session has exited and
 sends every alert that run raised; the tool server itself never talks to
 Telegram, so a crashed session leaves rows in admin, not half-sent messages.
 An alert that did not land keeps delivered_at empty and says why, and the
@@ -14,6 +15,7 @@ from django.utils import timezone
 from core.models import Alert
 
 from . import mcp_agents, telegram
+from .models import MCPAgent
 
 log = logging.getLogger(__name__)
 
@@ -28,17 +30,17 @@ def deliver(run) -> int:
 
 def retry() -> int:
     """Send every alert that failed to land in the last day. Returns how many landed."""
-    if not telegram.configured():
+    if not telegram.configured() and MCPAgent.admins() is None:
         return 0
     return _send(Alert.objects.filter(created_at__gte=timezone.now() - RETRY_FOR))
 
 
 def _send(alerts) -> int:
     sent = 0
-    for alert in alerts.filter(delivered_at__isnull=True).select_related("tracker", "job_run").order_by("created_at"):
+    for alert in alerts.filter(delivered_at__isnull=True).select_related("tracker").order_by("created_at"):
         text = f"🔔 {alert.text}"
-        landed = [telegram.send(text), mcp_agents.update_admin_agent(text, alert.job_run)]
-        if any(place is not None for place in landed):
+        left = mcp_agents.update_admin_agent(text, once_since=alert.created_at)
+        if telegram.send(text) is not None or (left is not None and not telegram.configured()):
             alert.delivered_at = timezone.now()
             alert.delivery_error = ""
             sent += 1

@@ -12,7 +12,8 @@ itself off and says so once. Whether a message took up a question is a
 reading, so the session gives it, as one last line the flow strips before
 sending. It goes out where the admin talks: in the conversation of the agent he
 talks through when there is one, where it counts as delivered once the agent
-collected it, and in Telegram otherwise. It reads from the rows and not from what it remembers: the prompt
+collected it and is judged once 48 hours have passed since, and in Telegram
+otherwise. It reads from the rows and not from what it remembers: the prompt
 carries the previous brief as it was delivered and Guy's messages of the 48
 hours after it, so a session that was compacted, or whose own last brief was
 lost on the way, judges the same text.
@@ -28,6 +29,7 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db.models import Q
+from django.utils import timezone
 
 from agent.flows import conversation_turn, outcome
 from agent.prompts import ADMIN_AGENT_SYSTEM_PROMPT, REPLY_SYSTEM_PROMPT
@@ -113,9 +115,11 @@ def run(job, run) -> dict:
     conversation = mcp_agents.conversation_with(agent) if agent else Conversation.objects.filter(chat_id=str(settings.TELEGRAM_CHAT_ID)).first()
     if conversation is None or not Tracker.objects.filter(kind__in=kinds.LIFE).exists():
         return {"summary": "skipped: no conversation or no life trackers yet"}
-    sent = Message.objects.filter(Q(telegram_message_id__isnull=False) | Q(read_at__isnull=False), conversation=conversation,
-                                  job_run__job=job, direction=Message.Direction.OUT)
-    switched_off = sent.filter(text=SWITCHED_OFF).order_by("-created_at").first()
+    written = Message.objects.filter(conversation=conversation, job_run__job=job, direction=Message.Direction.OUT)
+    # Delivered: by Telegram, or collected by the agent long enough ago for its 48 hours to be over.
+    sent = written.filter(Q(telegram_message_id__isnull=False) | Q(read_at__lte=timezone.now() - ANSWER_WITHIN))
+    # The notice counts from when it was left with the agent: the job went off then, collected or not.
+    switched_off = (written if agent else sent).filter(text=SWITCHED_OFF).order_by("-created_at").first()
     briefs = sent.exclude(text=SWITCHED_OFF)
     if switched_off:
         briefs = briefs.filter(created_at__gt=switched_off.created_at)

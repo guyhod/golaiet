@@ -98,13 +98,15 @@ conversation: channel · chat_id · mcp_agent FK (the agent on the other
 side; empty for the admin's own) · session_id (for `--resume`) · last_message_at.
 message: conversation FK · direction · text · telegram_message_id ·
 sent_at (Telegram's own time for the message; for a forward, the
-original's) · read_at (when the agent it was written to collected it) ·
+original's) · read_at (between Golaiet and an MCP agent: when the other side
+took it up) ·
 created_at · job_run FK.
 
 ### mcp_agent
 An agent that may talk to Golaiet over MCP. name · about (one sentence, read
 with every message) · token_hash (the token itself is kept nowhere) ·
-enabled · speaks_for_admin (one agent at most) · last_seen_at. Never deleted,
+enabled · speaks_for_admin (one enabled agent at most, settled when it is
+made) · last_seen_at. Never deleted,
 only turned off.
 
 ### focus  (singleton)
@@ -164,12 +166,12 @@ agent ──POST /mcp, its token──▶ door: send_message ─▶ Message(in) 
 agent ──POST /mcp, its token──▶ door: read_messages ─▶ every message not read yet, now marked read
 ```
 1. The token names the agent. Without a known one the door serves nothing.
-2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/mcp_agents.py`) is told by Postgres and also looks at the rows every 30 s. A message with no job run waits, so nothing is lost while the scheduler is down.
+2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/mcp_agents.py`) is told by Postgres and also looks at the rows every 30 s. A message nobody has taken up waits, so nothing is lost while the scheduler is down.
 3. Each agent has one conversation and one Claude session. Messages of one agent are answered in order; up to three agents are answered side by side, and none of them waits for the admin's conversation.
 4. The session of the agent that speaks for the admin reaches everything (point 7). Any other agent's session has the three read tools and nothing else, and the life trackers do not exist for it, which the tools enforce from the message's own row.
 5. A run that failed, or that a stopped scheduler left half done, leaves a reply that says so, and is not run again.
 6. Golaiet writes first with `message_agent`, when the admin asks for it. The message waits like a reply, and the session that hears the answer is shown what was asked, since another session asked it.
-7. The agent with `speaks_for_admin` is the one the admin talks through instead of Telegram. Its session has the tools, the rules and the conventions of his own conversation, and it gets the alerts, the failure notices and the Friday brief. While Telegram's credentials are set, alerts and notices go there too. Nothing wakes the agent: what waits reaches him when the agent next looks.
+7. The agent with `speaks_for_admin` is the one the admin talks through instead of Telegram. Its session has the tools, the rules and the conventions of his own conversation, and it gets the alerts, the failure notices and the Friday brief. While Telegram's credentials are set, alerts and notices go there too, and an alert counts as delivered only once Telegram took it. Nothing wakes the agent: what waits reaches him when the agent next looks.
 
 ## 5. The agent's tools (MCP, stdio)
 

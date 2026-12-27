@@ -2,8 +2,8 @@
 
 Prints the agent's token, once: only its hash is kept. A token that was lost
 or seen by somebody else is replaced with --new-token, and the old one stops
-working at once. Who speaks for the admin, and turning an agent off, are in the admin site,
-under MCP agents."""
+working at once. Who speaks for the admin is settled here for good. Turning an agent off is
+in the admin site, under MCP agents."""
 from django.core.management.base import BaseCommand, CommandError
 from django.core.validators import slug_re
 
@@ -33,7 +33,7 @@ class Command(BaseCommand):
             raise CommandError(f"{name} exists. --new-token replaces its token; everything else about it is in the admin site, under MCP agents.")
         elif not slug_re.match(name) or len(name) > 40:
             raise CommandError("A name is letters, digits, hyphens and underscores, 40 at most.")
-        elif options["speaks_for_admin"] and MCPAgent.objects.filter(speaks_for_admin=True).exists():
+        elif options["speaks_for_admin"] and MCPAgent.admins():
             raise CommandError("Another agent already speaks for the admin: turn that off first, in the admin site under MCP agents.")
         else:
             MCPAgent.objects.create(name=name, token_hash=token_hash, about=options["about"],
