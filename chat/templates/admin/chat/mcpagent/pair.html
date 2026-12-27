@@ -1,0 +1,32 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">{% endblock %}
+{% block content %}
+<form method="post" autocomplete="off">{% csrf_token %}
+{% if asking %}
+  <input type="hidden" name="code" value="{{ asking.user_code }}">
+  <p>An agent that calls itself <strong>{{ asking.client_id }}</strong> asks to connect.
+     It asked on {{ asking.created_at|date:"Y-m-d H:i" }}, from the address {{ asking.address|default:"unknown" }}.</p>
+  <p><strong>If you did not just ask an agent of yours to connect, refuse.</strong> The name is the agent's own word.</p>
+  <h2>What it will be able to do</h2>
+  <ul>
+    <li>Send Golaiet questions and collect the answers.</li>
+    <li>Reach what is tracked, without the life trackers.</li>
+  </ul>
+  <p>It changes nothing, does not speak for you, and gets neither your alerts nor the Friday brief. You can disconnect it at any time, in the list of MCP agents.</p>
+  <fieldset class="module aligned">
+  {% for field in form %}
+    <div class="form-row">{{ field.errors }}{{ field.label_tag }} {{ field }}<div class="help">{{ field.help_text }}</div></div>
+  {% endfor %}
+  </fieldset>
+  <div class="submit-row">
+    <button type="submit" class="button default" name="answer" value="approve">Approve</button>
+    <button type="submit" class="button" name="answer" value="reject" formnovalidate>Refuse</button>
+  </div>
+{% else %}
+  <p>Type the code your agent showed you.</p>
+  <p><input type="text" name="code" aria-label="Code" placeholder="XXXX-XXXX" maxlength="12" autofocus required>
+     <button type="submit" class="button default">Go on</button></p>
+{% endif %}
+</form>
+{% endblock %}

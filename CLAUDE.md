@@ -118,7 +118,7 @@ core/        Tracker, Observation, Assessment, Alert, Focus, kinds/ (one module 
 scheduler/   Job, JobRun, jobs.py (rows→APScheduler), dispatcher.py, run_scheduler, seed_jobs,
              scripts/ (jobs without a session: heartbeat with its outside call, prices, backup: the nightly dump)
 chat/        Conversation, Message, telegram.py (send + getUpdates), poller.py, alerts.py (delivery),
-             door.py (the MCP server other agents reach at /mcp) and mcp_agents.py (their tokens, messages and the listener that answers),
+             door.py (the MCP server other agents reach at /mcp), pairing.py (letting one in by a code the admin approves) and mcp_agents.py (their tokens, messages and the listener that answers),
              management/commands/agent_door.py and add_mcp_agent.py
 agent/       runner.py (CLI subprocess), tools.py (the functions), prompts.py,
              management/commands/mcp_tools.py (the tool server), flows/{reply,mcp_agent_reply,collect,assess,research,brief}.py,
@@ -133,7 +133,7 @@ dashboard/   Vite + React app with its own Dockerfile (node build → nginx) and
 tests/       pytest-django; smoke/ (against a running stack), e2e/ (the fakes behind docker-compose.e2e.yml, and stack_check.py:
              what only the built image and a running stack can show, run inside the end-to-end stack's scheduler; mcp_agents_check.py: another agent's
              message through the whole stack, run there too)
-docs/        the planning documents; ops/HOST.md (the machine the stack runs on: moving to it, deploying, backups, copies)
+docs/        the planning documents; ops/AGENTS.md and ops/pair_agent.py (what an agent is told to connect itself, and an example that runs); ops/HOST.md (the machine the stack runs on: moving to it, deploying, backups, copies)
 deploy.sh    on the Mac: bring the host to origin/main (make deploy); the host's alias, folder and address come from .env
 host-setup.sh  sent to a new Debian host over SSH: Docker with compose, git, cloudflared, the clone, the backup folder
 ```

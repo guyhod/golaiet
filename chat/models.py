@@ -14,8 +14,15 @@ class MCPAgent(models.Model):
     access hold what they were shown. To change it, turn the agent off and make another."""
     name = models.SlugField(max_length=40, unique=True)
     about = models.TextField(blank=True, help_text="Who this agent is, in a sentence. Golaiet reads it with every message.")
-    # Only the hash is kept: a dump of this database opens nobody's door.
-    token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    # Only hashes are kept: a dump of this database opens nobody's door. Empty: nothing opens the door for it.
+    token_hash = models.CharField(max_length=64, unique=True, null=True, editable=False)
+    # The rest is of an agent that was paired (chat/pairing.py). A token made by add_mcp_agent has no end and no renewal.
+    token_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # Every refresh token of one pairing begins with the same part, whose hash this is, so that any of them is recognised after it was replaced.
+    refresh_family = models.CharField(max_length=64, unique=True, null=True, editable=False)
+    refresh_hash = models.CharField(max_length=64, unique=True, null=True, editable=False)
+    replaced_refresh_hash = models.CharField(max_length=64, null=True, editable=False, help_text="The refresh token before this one.")
+    refresh_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
     enabled = models.BooleanField(default=True, help_text="Off: the token opens nothing, and its waiting messages are not handled.")
     speaks_for_admin = models.BooleanField(default=False, help_text="The admin talks with Golaiet through this agent: full access, and "
                                            "it gets the alerts and the Friday brief. One agent at most. Off: questions only, "
@@ -37,6 +44,29 @@ class MCPAgent(models.Model):
     def admins(cls) -> "MCPAgent | None":
         """The agent the admin talks through, if there is one."""
         return cls.objects.filter(speaks_for_admin=True, enabled=True).first()
+
+
+class Pairing(models.Model):
+    """An agent that asked to be let in and waits for the admin's answer (chat/pairing.py). Minutes long:
+    it is gone once the agent has its token."""
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        APPROVED = "approved"
+        DENIED = "denied"
+
+    client_id = models.CharField(max_length=40, help_text="What the agent calls itself. Nothing vouches for it.")
+    device_hash = models.CharField(max_length=64, unique=True)
+    user_code = models.CharField(max_length=8, unique=True)
+    address = models.GenericIPAddressField(null=True, help_text="Where the request came from; of an IPv6 one, its network.")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    agent = models.ForeignKey(MCPAgent, null=True, on_delete=models.CASCADE, help_text="Who it was approved as.")
+    interval_sec = models.PositiveIntegerField()
+    polled_at = models.DateTimeField(null=True)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.client_id} ({self.status})"
 
 
 class Conversation(models.Model):

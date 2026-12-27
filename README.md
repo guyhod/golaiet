@@ -92,6 +92,10 @@ with full access; that is settled when it is made. The admin site (MCP agents) t
 `--new-token` replaces a token. The public name is in
 [docs/ops/HOST.md](docs/ops/HOST.md).
 
+An agent that can make web requests itself needs no token carried to it: it
+shows a code, and the admin approves it at `/admin/chat/mcpagent/pair/`.
+What to give such an agent is [docs/ops/AGENTS.md](docs/ops/AGENTS.md).
+
 **Backups.** A job of the stack, `backup`, dumps the database every night
 into the folder `BACKUP_HOST_DIR` names (`~/Backups/golaiet` when unset),
 thirty days kept, each dump with its row counts beside it. One by hand:

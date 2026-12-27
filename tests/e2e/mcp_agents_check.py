@@ -1,7 +1,7 @@
 """Another agent's conversation through the whole running stack, run inside the end-to-end stack's
 scheduler container (`python -m tests.e2e.mcp_agents_check`): a token is made, a message goes in by the
 door, the scheduler hears of it at once and answers it with the (fake) CLI,
-and the reply waits until the agent collects it. MCP_AGENTS_CHECK_URL names another address."""
+and the reply waits until the agent collects it. Then an agent is paired, used, renewed and disconnected. MCP_AGENTS_CHECK_URL names another address."""
 import json
 import os
 import time
@@ -15,7 +15,8 @@ django.setup()
 import httpx  # noqa: E402
 from django.core.management import call_command  # noqa: E402
 
-from chat.mcp_agents import LOOK_AGAIN_SEC  # noqa: E402
+from chat import pairing  # noqa: E402
+from chat.mcp_agents import LOOK_AGAIN_SEC, disconnect  # noqa: E402
 
 ADDRESS = os.environ.get("MCP_AGENTS_CHECK_URL", "http://door:8004/mcp")
 
@@ -28,6 +29,28 @@ def call(token: str, tool: str, **arguments) -> dict:
     result = answered.json()["result"]
     assert not result.get("isError"), result
     return json.loads(result["content"][0]["text"])
+
+
+def post(path: str, **form) -> tuple[int, dict]:
+    answered = httpx.post(ADDRESS.removesuffix("/mcp") + path, data=form, timeout=20)
+    return answered.status_code, answered.json()
+
+
+def check_the_pairing() -> None:
+    assert post("/oauth/device_authorization", client_id="paired", scope="admin")[1]["error"] == "invalid_scope"
+    _, asked = post("/oauth/device_authorization", client_id="paired", scope="read")
+    poll = {"grant_type": pairing.DEVICE_GRANT, "client_id": "paired", "device_code": asked["device_code"]}
+    assert post("/oauth/token", **poll)[1]["error"] == "authorization_pending"
+    agent = pairing.approve(pairing.waiting(asked["user_code"]), None, "paired", "Paired by the end-to-end test.")
+    time.sleep(asked["interval"])
+    status, tokens = post("/oauth/token", **poll)
+    assert status == 200, tokens
+    assert call(tokens["access_token"], "read_messages")["messages"] == []
+    _, renewed = post("/oauth/token", grant_type="refresh_token", refresh_token=tokens["refresh_token"])
+    assert call(renewed["access_token"], "read_messages")["messages"] == []
+    disconnect(agent)
+    assert httpx.post(ADDRESS, json={}, headers={"Authorization": f"Bearer {renewed['access_token']}"}).status_code == 401
+    print("mcp_agents: an agent was paired by a code, came in, renewed its token, and was disconnected")
 
 
 def main() -> None:
@@ -47,6 +70,7 @@ def main() -> None:
     assert messages[0]["answers_message_id"] == sent["message_id"]
     assert call(token, "read_messages")["messages"] == []
     print(f"mcp_agents: a message through {ADDRESS} was answered in {time.monotonic() - began:.1f} s and collected once")
+    check_the_pairing()
 
 
 if __name__ == "__main__":
