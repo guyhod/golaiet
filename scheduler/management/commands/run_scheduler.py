@@ -25,7 +25,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from chat import telegram
-from chat.peers import listen_forever
+from chat.mcp_agents import listen_forever
 from chat.poller import poll_forever
 from core import standing
 from scheduler.jobs import SYNC_INTERVAL_SEC, sync_jobs
@@ -82,7 +82,7 @@ class Command(BaseCommand):
         else:
             self.stdout.write(self.style.WARNING("telegram not configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID); no chat"))
 
-        threading.Thread(target=listen_forever, name="peer-listener", daemon=True).start()
+        threading.Thread(target=listen_forever, name="mcp-agent-listener", daemon=True).start()
 
         self.stdout.write(self.style.SUCCESS(f"scheduler starting · re-sync every {SYNC_INTERVAL_SEC}s"))
         try:

@@ -10,7 +10,7 @@ unanswered for weeks while everything else went on: after three delivered
 briefs in a row with no question taken up within 48 hours, the job switches
 itself off and says so once. Whether a message took up a question is a
 reading, so the session gives it, as one last line the flow strips before
-sending. It goes out where Guy talks: in the conversation of the agent he
+sending. It goes out where the admin talks: in the conversation of the agent he
 talks through when there is one, where it counts as delivered once the agent
 collected it, and in Telegram otherwise. It reads from the rows and not from what it remembers: the prompt
 carries the previous brief as it was delivered and Guy's messages of the 48
@@ -30,10 +30,10 @@ from django.conf import settings
 from django.db.models import Q
 
 from agent.flows import conversation_turn, outcome
-from agent.prompts import GUYS_AGENT_SYSTEM_PROMPT, REPLY_SYSTEM_PROMPT
+from agent.prompts import ADMIN_AGENT_SYSTEM_PROMPT, REPLY_SYSTEM_PROMPT
 from agent.runner import ClaudeRunner
-from chat import peers, telegram
-from chat.models import Conversation, Message, Peer
+from chat import mcp_agents, telegram
+from chat.models import Conversation, Message, MCPAgent
 from core import kinds, life
 from core.kinds import campaign, practice
 from core.models import Tracker
@@ -109,8 +109,8 @@ def prompt(day: datetime.date, previous: Message | None) -> str:
 
 
 def run(job, run) -> dict:
-    peer = Peer.guys()
-    conversation = peers.conversation_with(peer) if peer else Conversation.objects.filter(chat_id=str(settings.TELEGRAM_CHAT_ID)).first()
+    agent = MCPAgent.admins()
+    conversation = mcp_agents.conversation_with(agent) if agent else Conversation.objects.filter(chat_id=str(settings.TELEGRAM_CHAT_ID)).first()
     if conversation is None or not Tracker.objects.filter(kind__in=kinds.LIFE).exists():
         return {"summary": "skipped: no conversation or no life trackers yet"}
     sent = Message.objects.filter(Q(telegram_message_id__isnull=False) | Q(read_at__isnull=False), conversation=conversation,
@@ -124,7 +124,7 @@ def run(job, run) -> dict:
     with conversation_turn(conversation):
         conversation.refresh_from_db()
         result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
-            prompt(life.today(), previous), system_prompt=GUYS_AGENT_SYSTEM_PROMPT if peer else REPLY_SYSTEM_PROMPT,
+            prompt(life.today(), previous), system_prompt=ADMIN_AGENT_SYSTEM_PROMPT if agent else REPLY_SYSTEM_PROMPT,
             allowed_tools=ALLOWED_TOOLS, tools=TOOLS, resume=conversation.session_id or None,
             env={"GOLAIET_JOB_RUN_ID": run.pk})
         if result.session_id:
@@ -149,10 +149,10 @@ def run(job, run) -> dict:
         return dict(report, failed=True, summary="the session gave a verdict and no brief; nothing was sent")
     text = SWITCHED_OFF if switch_off else written
     outgoing = Message.objects.create(conversation=conversation, direction=Message.Direction.OUT, text=text, job_run=run)
-    if peer is None:
+    if agent is None:
         outgoing.telegram_message_id = telegram.send(text, chat_id=conversation.chat_id)
         outgoing.save(update_fields=["telegram_message_id"])
-    delivered = "left with the agent" if peer else "delivered" if outgoing.telegram_message_id else "not delivered"
+    delivered = "left with the agent" if agent else "delivered" if outgoing.telegram_message_id else "not delivered"
     if switch_off and delivered == "not delivered":
         # Off without a word would look like a brief that simply stopped coming: the job stays on
         # and the run fails, which is announced like any failed run.

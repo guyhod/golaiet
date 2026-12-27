@@ -15,8 +15,8 @@ from django.conf import settings
 from django.core.validators import URLValidator
 from django.utils import timezone
 
-from chat import peers
-from chat.models import Message, Peer
+from chat import mcp_agents
+from chat.models import Message, MCPAgent
 from core import kinds, life
 from core.kinds import practice
 from core.models import Alert, Assessment, Focus, Observation, Tracker
@@ -34,14 +34,13 @@ def _message_id() -> int | None:
 
 
 def _hides_life() -> bool:
-    """Whether this session answers an agent that was not given Guy's life trackers. Read from the
-    message's own row and not from the prompt: what a session cannot reach it cannot be talked into telling."""
-    return Message.objects.filter(pk=_message_id(), conversation__peer__sees_life=False,
-                                  conversation__peer__speaks_for_guy=False).exists()
+    """Whether this session answers an MCP agent that does not speak for the admin. Read from the message's
+    own row and not from the prompt: what a session cannot reach it cannot be talked into telling."""
+    return Message.objects.filter(pk=_message_id(), conversation__mcp_agent__speaks_for_admin=False).exists()
 
 
 def _trackers():
-    """The trackers this session may know of: every one, except for an agent that does not see Guy's life."""
+    """The trackers this session may know of: every one, or all but the life trackers for such an agent."""
     return Tracker.objects.exclude(kind__in=kinds.LIFE) if _hides_life() else Tracker.objects.all()
 
 
@@ -213,8 +212,6 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     if Tracker.objects.filter(slug=slug).exists():
         raise ValueError(f"tracker {slug!r} already exists; use update_tracker")
     kind_module = kinds.get(kind)
-    if kind in kinds.LIFE and _hides_life():
-        raise ValueError(f"a {kind} is one of Guy's life trackers, and this agent was not given them")
     _agent_subject(kind_module, subject, {})
     subject = kind_module.validate_subject(subject)
     if cadence not in kinds.CADENCES:
@@ -427,18 +424,18 @@ def add_note(slug: str, text: str) -> dict:
 
 
 def message_agent(name: str, text: str) -> dict:
-    """Leave a message with another agent that Golaiet knows, when Guy asks for it. The agent collects it the next
+    """Leave a message with another agent that Golaiet knows, when the admin asks for it. The agent collects it the next
     time it looks; nothing wakes it. name: the agent's name (a name that is not known is refused, with the ones that
     are). text: complete in itself, since the agent sees nothing else of this conversation."""
     if not text.strip():
         raise ValueError("text must not be empty")
-    known = Peer.objects.filter(enabled=True).exclude(
+    known = MCPAgent.objects.filter(enabled=True).exclude(
         conversation__in=Message.objects.filter(pk=_message_id()).values("conversation"))
-    peer = known.filter(name=name).first()
-    if peer is None:
+    agent = known.filter(name=name).first()
+    if agent is None:
         raise ValueError(f"no other agent is named {name!r}; the ones known: {', '.join(known.values_list('name', flat=True)) or 'none'}")
-    written = peers.write(peer, text.strip(), _run_id())
-    return {"agent": peer.name, "message_id": written.pk, "last_seen_at": _local(peer.last_seen_at) if peer.last_seen_at else None}
+    written = mcp_agents.write(agent, text.strip(), _run_id())
+    return {"agent": agent.name, "message_id": written.pk, "last_seen_at": _local(agent.last_seen_at) if agent.last_seen_at else None}
 
 
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,

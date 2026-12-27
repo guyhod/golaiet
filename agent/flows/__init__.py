@@ -11,7 +11,7 @@ _turns: dict[int, threading.Lock] = {}
 
 def conversation_turn(conversation) -> threading.Lock:
     """The conversation's own lock. A conversation has one Claude session, and
-    more than one flow resumes it (the reply and the Friday brief, on Guy's).
+    more than one flow resumes it (the reply and the Friday brief, on the admin's).
     Two CLI runs resuming one session at once would fork it, and the later id
     would silently replace the earlier, so each flow holds this around its run.
     Conversations do not wait for one another. In-process is enough: every

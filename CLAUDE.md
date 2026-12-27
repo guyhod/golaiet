@@ -36,10 +36,10 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   module under `core/kinds/` plus a view.
 - **The tool server never talks to Telegram.** Alerts a session raises are
   rows; the flow delivers them after the CLI has exited (`chat/alerts.py`).
-- **An agent's word is not Guy's**, except the one marked `speaks_for_guy`. What another agent's session may reach is
-  decided by its row (`Peer`), in `agent/flows/peer_reply.py` and in
-  `_trackers()` of `agent/tools.py`, never by the prompt alone. A tool that
-  reads trackers goes through `_trackers()`.
+- **An agent's word is not the admin's**, except that of the one agent marked
+  `speaks_for_admin`. What another agent's session may reach is decided in
+  `agent/flows/mcp_agent_reply.py` and in `_trackers()` of `agent/tools.py`,
+  never by the prompt alone. A tool that reads trackers goes through `_trackers()`.
 - **Heat and conflict kind definitions, and the trend step, live once**, in
   `core/kinds/country_risk.py`; the research prompt renders them and the
   globe's legend copies them. Change both together.
@@ -118,10 +118,10 @@ core/        Tracker, Observation, Assessment, Alert, Focus, kinds/ (one module 
 scheduler/   Job, JobRun, jobs.py (rows→APScheduler), dispatcher.py, run_scheduler, seed_jobs,
              scripts/ (jobs without a session: heartbeat with its outside call, prices, backup: the nightly dump)
 chat/        Conversation, Message, telegram.py (send + getUpdates), poller.py, alerts.py (delivery),
-             door.py (the MCP server other agents reach at /mcp) and peers.py (their tokens, messages and the listener that answers),
-             management/commands/agent_door.py and add_peer.py
+             door.py (the MCP server other agents reach at /mcp) and mcp_agents.py (their tokens, messages and the listener that answers),
+             management/commands/agent_door.py and add_mcp_agent.py
 agent/       runner.py (CLI subprocess), tools.py (the functions), prompts.py,
-             management/commands/mcp_tools.py (the tool server), flows/{reply,peer_reply,collect,assess,research,brief}.py,
+             management/commands/mcp_tools.py (the tool server), flows/{reply,mcp_agent_reply,collect,assess,research,brief}.py,
              management/commands/replay.py (recorded messages through the reply flow, on a scratch database)
 api/         django-ninja read-only API (health, trackers, the life board, alerts, focus + its SSE stream)
              dump.py (GET /api/dump: the whole database to a machine that holds the token; not part of the read-only API)
@@ -131,7 +131,7 @@ dashboard/   Vite + React app with its own Dockerfile (node build → nginx) and
              src/chart.tsx the ECharts component every chart view shares, src/polled.ts the one way a screen reads the API;
              e2e/ the Playwright scenarios (playwright.config.ts)
 tests/       pytest-django; smoke/ (against a running stack), e2e/ (the fakes behind docker-compose.e2e.yml, and stack_check.py:
-             what only the built image and a running stack can show, run inside the end-to-end stack's scheduler; peers_check.py: another agent's
+             what only the built image and a running stack can show, run inside the end-to-end stack's scheduler; mcp_agents_check.py: another agent's
              message through the whole stack, run there too)
 docs/        the planning documents; ops/HOST.md (the machine the stack runs on: moving to it, deploying, backups, copies)
 deploy.sh    on the Mac: bring the host to origin/main (make deploy); the host's alias, folder and address come from .env

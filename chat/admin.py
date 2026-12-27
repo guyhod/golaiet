@@ -1,15 +1,21 @@
 from django.contrib import admin
 
-from .models import Conversation, Message, Peer
+from .models import Conversation, Message, MCPAgent
 
 
-@admin.register(Peer)
-class PeerAdmin(admin.ModelAdmin):
-    list_display = ("name", "enabled", "may_record", "sees_life", "speaks_for_guy", "last_seen_at", "created_at")
+@admin.register(MCPAgent)
+class MCPAgentAdmin(admin.ModelAdmin):
+    list_display = ("name", "enabled", "speaks_for_admin", "last_seen_at", "created_at")
     readonly_fields = ("last_seen_at", "created_at")
 
     def has_add_permission(self, request):
-        return False   # `manage.py add_peer` makes one: it prints the token, once
+        return False   # `manage.py add_mcp_agent` makes one: it prints the token, once
+
+    def save_model(self, request, agent, form, change):
+        super().save_model(request, agent, form, change)
+        if "speaks_for_admin" in form.changed_data:
+            # The session remembers what it was shown while it had full access: the next message opens a new one.
+            Conversation.objects.filter(mcp_agent=agent).update(session_id="")
 
 
 @admin.register(Conversation)

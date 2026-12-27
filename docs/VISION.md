@@ -93,7 +93,7 @@ by which message*. The dashboard subscribes to it and renders accordingly.
   stays his. Golaiet does not read it, and appends a note there only when
   asked.
 - **Not multi-user.** One Telegram chat, one screen. Other agents have
-  conversations of their own, by tokens Guy gives them (DECISIONS D39).
+  conversations of their own, by tokens the admin gives them (DECISIONS D39).
 - **Not a per-tracker schema.** Agents never alter the database schema.
   Observations carry a JSON payload validated against the tracker kind.
 - **Not a trading system and not a news reader.** It tracks what Guy asked

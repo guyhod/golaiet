@@ -23,11 +23,11 @@ from core import backup, standing
 from scheduler.dispatcher import execute_job
 from scheduler.models import Job, JobRun
 
-from .models import Conversation, Message, Peer
+from .models import Conversation, Message, MCPAgent
 
 log = logging.getLogger(__name__)
 
-NOTIFICATION = "peer_message"
+NOTIFICATION = "mcp_agent_message"
 LOOK_AGAIN_SEC = 30
 RETRY_DELAY_SEC = 10
 # Agents answered side by side; each is a CLI process with a tool server of its own.
@@ -49,18 +49,18 @@ def hash_of(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def peer_of(token: str) -> Peer | None:
-    peer = Peer.objects.filter(token_hash=hash_of(token), enabled=True).first()
-    if peer:
-        Peer.objects.filter(pk=peer.pk).update(last_seen_at=timezone.now())
-    return peer
+def agent_of(token: str) -> MCPAgent | None:
+    agent = MCPAgent.objects.filter(token_hash=hash_of(token), enabled=True).first()
+    if agent:
+        MCPAgent.objects.filter(pk=agent.pk).update(last_seen_at=timezone.now())
+    return agent
 
 
-def conversation_with(peer: Peer) -> Conversation:
-    return Conversation.objects.get_or_create(peer=peer, defaults={"channel": "agent", "chat_id": f"agent:{peer.name}"})[0]
+def conversation_with(agent: MCPAgent) -> Conversation:
+    return Conversation.objects.get_or_create(mcp_agent=agent, defaults={"channel": "agent", "chat_id": f"agent:{agent.name}"})[0]
 
 
-def receive(peer: Peer, text: str) -> dict:
+def receive(agent: MCPAgent, text: str) -> dict:
     """Store one message from the agent and wake the listener. Raises ValueError with what to do about it."""
     text = text.strip()
     if not text:
@@ -70,7 +70,7 @@ def receive(peer: Peer, text: str) -> dict:
     if standing.copy_mark() is not None:
         raise ValueError("this Golaiet is a copy that answers nobody: nothing was sent. Use the live one's address")
     with transaction.atomic():
-        conversation = conversation_with(peer)
+        conversation = conversation_with(agent)
         message = Message.objects.create(conversation=conversation, direction=Message.Direction.IN, text=text)
         conversation.last_message_at = message.created_at
         conversation.save(update_fields=["last_message_at"])
@@ -79,18 +79,18 @@ def receive(peer: Peer, text: str) -> dict:
     return {"message_id": message.pk, "golaiet_is_running": standing.scheduler_alive()}
 
 
-def write(peer: Peer, text: str, run_id: int | None = None) -> Message:
+def write(agent: MCPAgent, text: str, run_id: int | None = None) -> Message:
     """A message from Golaiet that answers nothing: it waits like a reply, until the agent collects it."""
-    return Message.objects.create(conversation=conversation_with(peer), direction=Message.Direction.OUT, text=text, job_run_id=run_id)
+    return Message.objects.create(conversation=conversation_with(agent), direction=Message.Direction.OUT, text=text, job_run_id=run_id)
 
 
-def tell_guys_agent(text: str, run=None) -> Message | None:
-    """Leave something for Guy with the agent he talks through. None when there is no such agent, or when
+def update_admin_agent(text: str, run=None) -> Message | None:
+    """Leave something for the admin with the agent he talks through. None when there is no such agent, or when
     this database is a copy, which tells nobody anything."""
-    peer = Peer.guys()
-    if peer is None or standing.copy_mark() is not None:
+    agent = MCPAgent.admins()
+    if agent is None or standing.copy_mark() is not None:
         return None
-    return write(peer, text, run.pk if run else None)
+    return write(agent, text, run.pk if run else None)
 
 
 def written_unasked(message: Message):
@@ -103,10 +103,10 @@ def written_unasked(message: Message):
     return (unasked.filter(created_at__gt=before.created_at) if before else unasked).order_by("created_at")
 
 
-def collect(peer: Peer, again: int = 0) -> dict:
+def collect(agent: MCPAgent, again: int = 0) -> dict:
     """Every message that waits for the agent, oldest first, marked as read; and, before them, the last
     `again` that it already collected."""
-    conversation = conversation_with(peer)
+    conversation = conversation_with(agent)
     outgoing = conversation.messages.filter(direction=Message.Direction.OUT)
     with transaction.atomic():
         # Counted before the replies are read: a reply that lands in between is then collected and still
@@ -127,7 +127,7 @@ def collect(peer: Peer, again: int = 0) -> dict:
 # ---------------- the listener, in the scheduler ----------------
 
 def _waiting():
-    return Message.objects.filter(direction=Message.Direction.IN, job_run__isnull=True, conversation__peer__enabled=True)
+    return Message.objects.filter(direction=Message.Direction.IN, job_run__isnull=True, conversation__mcp_agent__enabled=True)
 
 
 def answer(message: Message, job: Job) -> None:
@@ -144,7 +144,7 @@ def answer(message: Message, job: Job) -> None:
 def close_interrupted() -> None:
     """The messages a scheduler that was stopped left half handled. Called when this one starts, holding the
     scheduler's lock, so no run is alive. They are not run again: what was recorded would be recorded twice."""
-    for message in Message.objects.filter(direction=Message.Direction.IN, conversation__peer__isnull=False,
+    for message in Message.objects.filter(direction=Message.Direction.IN, conversation__mcp_agent__isnull=False,
                                           job_run__status=JobRun.Status.RUNNING).select_related("job_run"):
         JobRun.objects.filter(pk=message.job_run_id).update(
             status=JobRun.Status.FAILED, finished_at=timezone.now(), summary="error: the scheduler stopped during this run")
@@ -158,7 +158,7 @@ class Desk:
     AT_ONCE conversations side by side."""
 
     def __init__(self):
-        self.pool = ThreadPoolExecutor(AT_ONCE, thread_name_prefix="peer-reply")
+        self.pool = ThreadPoolExecutor(AT_ONCE, thread_name_prefix="mcp-agent-reply")
         self.busy: set[int] = set()
         self.lock = threading.Lock()
 
@@ -186,9 +186,9 @@ class Desk:
         same lock as the look: a message stored a moment later finds it free."""
         with self.lock:
             message = _waiting().filter(conversation=conversation_id).select_related("conversation").order_by("created_at").first()
-            job = Job.objects.filter(name="peer_reply", enabled=True).first()
+            job = Job.objects.filter(name="mcp_agent_reply", enabled=True).first()
             if message and job is None:
-                log.error("no enabled 'peer_reply' job, so messages from agents wait; run `manage.py seed_jobs`")
+                log.error("no enabled 'mcp_agent_reply' job, so messages from agents wait; run `manage.py seed_jobs`")
             if message and job:
                 return message, job
             self.busy.discard(conversation_id)

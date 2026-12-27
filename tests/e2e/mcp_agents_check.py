@@ -1,7 +1,7 @@
 """Another agent's conversation through the whole running stack, run inside the end-to-end stack's
-scheduler container (`python -m tests.e2e.peers_check`): a token is made, a message goes in by the
+scheduler container (`python -m tests.e2e.mcp_agents_check`): a token is made, a message goes in by the
 door, the scheduler hears of it at once and answers it with the (fake) CLI,
-and the reply waits until the agent collects it. PEERS_CHECK_URL names another address."""
+and the reply waits until the agent collects it. MCP_AGENTS_CHECK_URL names another address."""
 import json
 import os
 import time
@@ -15,9 +15,9 @@ django.setup()
 import httpx  # noqa: E402
 from django.core.management import call_command  # noqa: E402
 
-from chat.peers import LOOK_AGAIN_SEC  # noqa: E402
+from chat.mcp_agents import LOOK_AGAIN_SEC  # noqa: E402
 
-ADDRESS = os.environ.get("PEERS_CHECK_URL", "http://door:8004/mcp")
+ADDRESS = os.environ.get("MCP_AGENTS_CHECK_URL", "http://door:8004/mcp")
 
 
 def call(token: str, tool: str, **arguments) -> dict:
@@ -33,7 +33,7 @@ def call(token: str, tool: str, **arguments) -> dict:
 def main() -> None:
     assert httpx.post(ADDRESS, json={}).status_code == 401, "the door asks for a token"
     printed = StringIO()
-    call_command("add_peer", "robot", about="The end-to-end test's robot.", stdout=printed)
+    call_command("add_mcp_agent", "robot", about="The end-to-end test's robot.", stdout=printed)
     token = printed.getvalue().strip()
     sent = call(token, "send_message", text="Hello")
     began = time.monotonic()
@@ -46,7 +46,7 @@ def main() -> None:
     assert [message["text"] for message in messages] == ["Nothing to do."], messages
     assert messages[0]["answers_message_id"] == sent["message_id"]
     assert call(token, "read_messages")["messages"] == []
-    print(f"peers: a message through {ADDRESS} was answered in {time.monotonic() - began:.1f} s and collected once")
+    print(f"mcp_agents: a message through {ADDRESS} was answered in {time.monotonic() - began:.1f} s and collected once")
 
 
 if __name__ == "__main__":

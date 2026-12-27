@@ -76,13 +76,13 @@ def execute_job(job: Job, **extra_params) -> JobRun:
 
 def _notify_failure(job: Job, run: JobRun) -> None:
     """Failures are loud: an outage must never look like a quiet day. One
-    notice per job per hour, in Telegram and with the agent Guy talks through; the rest are in admin."""
+    notice per job per hour, in Telegram and with the agent the admin talks through; the rest are in admin."""
     recent_failures = JobRun.objects.filter(
         job=job, status=JobRun.Status.FAILED, started_at__gte=timezone.now() - FAILURE_NOTICE_WINDOW,
     ).exclude(pk=run.pk)
     if recent_failures.exists():
         return
-    from chat import peers   # here, since the listener in it calls execute_job
+    from chat import mcp_agents   # here, since the listener in it calls execute_job
     notice = f"⚠️ {job.name} failed: {run.summary[:500]}"
     telegram.send(notice)
-    peers.tell_guys_agent(notice, run)
+    mcp_agents.update_admin_agent(notice, run)

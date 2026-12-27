@@ -30,7 +30,7 @@ dashboard decides nothing: it draws what the database says.
 | Component | Responsibility | Taken from |
 |---|---|---|
 | `chat/` | Long-poll `getUpdates`; one `Conversation` per chat; each inbound `Message` runs the `reply` job off-schedule through the same dispatcher as scheduled jobs; outbound `sendMessage` with Markdown → plain-text fallback | Organism `bridges/telegram.py`, investment_engine `core/notifications.py` |
-| `chat/door.py`, `chat/peers.py` | Other agents' way in: an MCP server over HTTP with two tools, a conversation for each agent, and the listener in the scheduler that answers (§4.6) | new |
+| `chat/door.py`, `chat/mcp_agents.py` | Other agents' way in: an MCP server over HTTP with two tools, a conversation for each agent, and the listener in the scheduler that answers (§4.6) | new |
 | `scheduler/` | `Job` rows define the schedule; a single process re-syncs APScheduler from the table every 30 s; `JobRun` is the run log, cost ledger and heartbeat | investment_engine `scheduler/` (models, jobs, dispatcher, market_hours) |
 | `agent/` | Builds the prompt, runs the Claude CLI headless with the MCP config, parses JSON, retries unparseable replies, aborts the whole loop on billing markers, tallies cost | investment_engine `scheduler/runner.py` + `agent_flow.py`; conflict map `research/runner.py` |
 | `agent/tools` (MCP server) | The agent's only way to touch Golaiet: typed tools over the Django ORM (§5) | new |
@@ -94,17 +94,18 @@ session_id. Doubles as the heartbeat: no run in N minutes is itself an
 alert. An outage must never look like a quiet day.
 
 ### conversation / message
-conversation: channel · chat_id · peer FK (the agent on the other side; empty
-for Guy's own) · session_id (for `--resume`) · last_message_at.
+conversation: channel · chat_id · mcp_agent FK (the agent on the other
+side; empty for the admin's own) · session_id (for `--resume`) · last_message_at.
 message: conversation FK · direction · text · telegram_message_id ·
 sent_at (Telegram's own time for the message; for a forward, the
 original's) · read_at (when the agent it was written to collected it) ·
 created_at · job_run FK.
 
-### peer
-Another agent that talks to Golaiet. name · about (one sentence, read with
-every message) · token_hash (the token itself is kept nowhere) · enabled ·
-may_record · sees_life · speaks_for_guy (one agent at most) · last_seen_at. Never deleted, only turned off.
+### mcp_agent
+An agent that may talk to Golaiet over MCP. name · about (one sentence, read
+with every message) · token_hash (the token itself is kept nowhere) ·
+enabled · speaks_for_admin (one agent at most) · last_seen_at. Never deleted,
+only turned off.
 
 ### focus  (singleton)
 tracker FK (nullable) · view · view_params JSON · set_at · set_by_message
@@ -158,17 +159,17 @@ answered.
 agent ──POST /mcp, its token──▶ door: send_message ─▶ Message(in) + NOTIFY
                                                                    │ wakes at once
                                     scheduler: the listener ◀──────┘
-                                      job `peer_reply` ─▶ claude, that agent's own session
+                                      job `mcp_agent_reply` ─▶ claude, that agent's own session
                                       Message(out), read_at empty
 agent ──POST /mcp, its token──▶ door: read_messages ─▶ every message not read yet, now marked read
 ```
 1. The token names the agent. Without a known one the door serves nothing.
-2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/peers.py`) is told by Postgres and also looks at the rows every 30 s. A message with no job run waits, so nothing is lost while the scheduler is down.
-3. Each agent has one conversation and one Claude session. Messages of one agent are answered in order; up to three agents are answered side by side, and none of them waits for Guy's conversation.
-4. The session's tools are what the agent was permitted: the three read tools; with `may_record` also the ones that record; never `set_focus`, `add_note` or the web. Without `sees_life` the life trackers do not exist for it, which the tools enforce from the message's own row.
+2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/mcp_agents.py`) is told by Postgres and also looks at the rows every 30 s. A message with no job run waits, so nothing is lost while the scheduler is down.
+3. Each agent has one conversation and one Claude session. Messages of one agent are answered in order; up to three agents are answered side by side, and none of them waits for the admin's conversation.
+4. The session of the agent that speaks for the admin reaches everything (point 7). Any other agent's session has the three read tools and nothing else, and the life trackers do not exist for it, which the tools enforce from the message's own row.
 5. A run that failed, or that a stopped scheduler left half done, leaves a reply that says so, and is not run again.
-6. Golaiet writes first with `message_agent`, when Guy asks for it. The message waits like a reply, and the session that hears the answer is shown what was asked, since another session asked it.
-7. The agent with `speaks_for_guy` is the one Guy talks through instead of Telegram. Its session has the tools, the rules and the conventions of his own conversation, and it gets the alerts, the failure notices and the Friday brief. While Telegram's credentials are set, alerts and notices go there too. Nothing wakes the agent: what waits reaches Guy when the agent next looks.
+6. Golaiet writes first with `message_agent`, when the admin asks for it. The message waits like a reply, and the session that hears the answer is shown what was asked, since another session asked it.
+7. The agent with `speaks_for_admin` is the one the admin talks through instead of Telegram. Its session has the tools, the rules and the conventions of his own conversation, and it gets the alerts, the failure notices and the Friday brief. While Telegram's credentials are set, alerts and notices go there too. Nothing wakes the agent: what waits reaches him when the agent next looks.
 
 ## 5. The agent's tools (MCP, stdio)
 
@@ -183,7 +184,7 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `raise_alert(slug, level, text)` | for judgment-based alerts outside the level rule; returns the open alert at the same level |
 | `set_focus(slug?, view_params?, note?)` | no slug clears to the overview |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
-| `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in Guy's own conversations |
+| `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations |
 | `add_note(slug, text)` | appends one dated line to the lane's own file in the vault, when Guy asks for a note; the only write outside the database |
 
 Reply sessions get all tools plus WebSearch/WebFetch. The Friday brief runs

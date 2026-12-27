@@ -82,15 +82,15 @@ not proven.
 `read_messages` collects what waits. To let one in:
 
 ```bash
-docker compose exec scheduler python manage.py add_peer robot --about "The robot in the living room."
+docker compose exec scheduler python manage.py add_mcp_agent robot --about "The robot in the living room."
 ```
 
 It prints the token, once; the database keeps only a hash of it. The agent
 may then ask about anything tracked except the life trackers, and change
-nothing; `--may-record` and `--sees-life` give it more, and
-`--speaks-for-guy` makes it the one Guy talks through. The admin (Peers)
-changes any of these later or turns the agent off. `--new-token` replaces a
-token. The public name is in [docs/ops/HOST.md](docs/ops/HOST.md).
+nothing. `--speaks-for-admin` makes it the one agent the admin talks through,
+with full access. The admin site (MCP agents) turns an agent off, and
+`--new-token` replaces a token. The public name is in
+[docs/ops/HOST.md](docs/ops/HOST.md).
 
 **Backups.** A job of the stack, `backup`, dumps the database every night
 into the folder `BACKUP_HOST_DIR` names (`~/Backups/golaiet` when unset),

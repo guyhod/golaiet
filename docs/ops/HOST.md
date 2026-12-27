@@ -108,9 +108,9 @@ name takes no Access application. Not tried yet. In order:
 4. For each agent, a token, and the address and token given to it:
 
 ```bash
-docker compose exec scheduler python manage.py add_peer <name> --about "<who it is>"
-# the one Guy talks through:
-docker compose exec scheduler python manage.py add_peer <name> --about "<who it is>" --speaks-for-guy
+docker compose exec scheduler python manage.py add_mcp_agent <name> --about "<who it is>"
+# the one the admin talks through:
+docker compose exec scheduler python manage.py add_mcp_agent <name> --about "<who it is>" --speaks-for-admin
 # on the agent's machine, when the agent is Claude Code:
 claude mcp add --transport http golaiet https://<the agents' name>/mcp --header "Authorization: Bearer <the token>"
 ```

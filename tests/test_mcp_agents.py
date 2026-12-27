@@ -19,10 +19,10 @@ from django.core.management.base import CommandError
 from django.db import connection
 
 from agent import tools
-from agent.flows import brief, peer_reply, reply
+from agent.flows import brief, mcp_agent_reply, reply
 from agent.runner import AgentResult
-from chat import alerts, peers, telegram
-from chat.models import Conversation, Message, Peer
+from chat import alerts, mcp_agents, telegram
+from chat.models import Conversation, Message, MCPAgent
 from core import standing
 from core.models import Alert, Tracker
 from scheduler.dispatcher import execute_job
@@ -34,30 +34,30 @@ SESSION = "11111111-1111-1111-1111-111111111111"
 
 def add(name="robot", **options) -> str:
     printed = StringIO()
-    call_command("add_peer", name, stdout=printed, stderr=StringIO(), **options)
+    call_command("add_mcp_agent", name, stdout=printed, stderr=StringIO(), **options)
     return printed.getvalue().strip()
 
 
-def peer(name="robot", **options) -> Peer:
-    return peers.peer_of(add(name, **options))
+def connect(name="robot", **options) -> MCPAgent:
+    return mcp_agents.agent_of(add(name, **options))
 
 
 @pytest.fixture
 def session(monkeypatch):
-    """The peer_reply flow with the CLI replaced: records how it was called."""
+    """The mcp_agent_reply flow with the CLI replaced: records how it was called."""
     calls = []
 
     def run(self, prompt, **kwargs):
         calls.append({"prompt": prompt, **kwargs})
         return AgentResult(text=f"Heard: {prompt.splitlines()[-1]}", session_id=SESSION, cost_usd=Decimal("0.01"))
-    monkeypatch.setattr(peer_reply.ClaudeRunner, "run", run)
+    monkeypatch.setattr(mcp_agent_reply.ClaudeRunner, "run", run)
     monkeypatch.setattr(telegram, "send", lambda text, **kw: None)
     return calls
 
 
 def answer_all():
-    for message in list(peers._waiting().order_by("created_at")):
-        peers.answer(message, Job.objects.get(name="peer_reply"))
+    for message in list(mcp_agents._waiting().order_by("created_at")):
+        mcp_agents.answer(message, Job.objects.get(name="mcp_agent_reply"))
 
 
 # ---------------- tokens ----------------
@@ -65,107 +65,106 @@ def answer_all():
 @pytest.mark.django_db
 def test_a_token_names_one_agent_and_only_its_hash_is_kept():
     token = add("robot", about="A robot.")
-    known = peers.peer_of(token)
-    assert known.name == "robot" and not known.may_record and not known.sees_life
-    assert token not in str(Peer.objects.values().get()) and Peer.objects.get().last_seen_at
-    assert peers.peer_of("guess") is None and peers.peer_of("") is None
+    known = mcp_agents.agent_of(token)
+    assert known.name == "robot" and not known.speaks_for_admin
+    assert token not in str(MCPAgent.objects.values().get()) and MCPAgent.objects.get().last_seen_at
+    assert mcp_agents.agent_of("guess") is None and mcp_agents.agent_of("") is None
     replaced = add("robot", new_token=True)
-    assert peers.peer_of(token) is None and peers.peer_of(replaced).about == "A robot."
-    Peer.objects.update(enabled=False)
-    assert peers.peer_of(replaced) is None
+    assert mcp_agents.agent_of(token) is None and mcp_agents.agent_of(replaced).about == "A robot."
+    MCPAgent.objects.update(enabled=False)
+    assert mcp_agents.agent_of(replaced) is None
     for name, options in (("robot", {}), ("nobody", {"new_token": True}), ("two words", {})):
         with pytest.raises(CommandError):
             add(name, **options)
-    assert Job.objects.get().name == "peer_reply", "a database from before this code gets the job with its first agent"
+    assert Job.objects.get().name == "mcp_agent_reply", "a database from before this code gets the job with its first agent"
 
 
 # ---------------- a message in, a reply out ----------------
 
 @pytest.mark.django_db
 def test_each_agent_has_a_conversation_and_collects_its_own_replies_once(session):
-    robot, laptop = peer("robot", about="Guy's\nrobot."), peer("laptop")
-    first = peers.receive(robot, " Any news? ")
+    robot, laptop = connect("robot", about="The admin's\nrobot."), connect("laptop")
+    first = mcp_agents.receive(robot, " Any news? ")
     assert first["golaiet_is_running"] is False
-    peers.receive(laptop, "Hello")
-    assert peers.collect(robot) == {"messages": [], "still_being_answered": 1}
+    mcp_agents.receive(laptop, "Hello")
+    assert mcp_agents.collect(robot) == {"messages": [], "still_being_answered": 1}
     answer_all()
-    [heard] = peers.collect(robot)["messages"]
+    [heard] = mcp_agents.collect(robot)["messages"]
     assert heard["text"] == "Heard: Any news?" and heard["answers_message_id"] == first["message_id"]
-    assert peers.collect(robot) == {"messages": [], "still_being_answered": 0}
-    assert peers.collect(robot, again=1)["messages"] == [heard]
-    assert [message["text"] for message in peers.collect(laptop)["messages"]] == ["Heard: Hello"]
+    assert mcp_agents.collect(robot) == {"messages": [], "still_being_answered": 0}
+    assert mcp_agents.collect(robot, again=1)["messages"] == [heard]
+    assert [message["text"] for message in mcp_agents.collect(laptop)["messages"]] == ["Heard: Hello"]
     assert Conversation.objects.count() == 2 and not Message.objects.filter(telegram_message_id__isnull=False).exists()
     asked = session[0]
-    assert "time, by the agent robot: Guy's robot.]\nAny news?" in asked["prompt"] and asked["resume"] is None
-    peers.receive(robot, "And now?")
+    assert "time, by the agent robot: The admin's robot.]\nAny news?" in asked["prompt"] and asked["resume"] is None
+    mcp_agents.receive(robot, "And now?")
     answer_all()
     assert session[-1]["resume"] == SESSION, "its next message goes on in its own session"
 
 
 @pytest.mark.django_db
 def test_what_is_refused_is_not_stored():
-    robot = peer()
-    for text, why in (("  ", "no text"), ("x" * (peers.LONGEST_TEXT + 1), "the most is")):
+    robot = connect()
+    for text, why in (("  ", "no text"), ("x" * (mcp_agents.LONGEST_TEXT + 1), "the most is")):
         with pytest.raises(ValueError, match=why):
-            peers.receive(robot, text)
+            mcp_agents.receive(robot, text)
     standing.mark_as_copy("elsewhere", "2031-03-01")
     with pytest.raises(ValueError, match="is a copy"):
-        peers.receive(robot, "Hello")
+        mcp_agents.receive(robot, "Hello")
     assert not Message.objects.exists()
 
 
 # ---------------- what an agent's session may reach ----------------
 
 @pytest.mark.django_db
-def test_an_agent_gets_the_tools_it_was_permitted(session):
-    for options in ({}, {"may_record": True}):
-        peers.receive(peer(f"agent-{len(options)}", **options), "Hello")
+def test_an_agent_may_ask_and_change_nothing(session):
+    mcp_agents.receive(connect(), "Hello")
     answer_all()
-    asks, records = ({name.rpartition("__")[2] for name in call["allowed_tools"]} for call in session)
-    assert asks == {"list_trackers", "get_tracker", "search_observations"}
-    assert records - asks == {"create_tracker", "update_tracker", "record_observation", "record_assessment", "raise_alert"}
-    assert all(call["tools"] == [] for call in session)
+    [call] = session
+    assert {name.rpartition("__")[2] for name in call["allowed_tools"]} == {"list_trackers", "get_tracker", "search_observations"}
+    assert call["tools"] == []
 
 
 @pytest.mark.django_db
-def test_guys_life_does_not_exist_for_an_agent_that_was_not_given_it(tracker, monkeypatch):
+def test_the_life_trackers_do_not_exist_for_an_agent(tracker, monkeypatch):
     tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01"}, "Ten minutes count.")
     tools.record_observation("stretch", "2031-03-08", "", "Stretched at the news")
     tools.record_observation(tracker.slug, "2031-03-08", "https://n.example/1", "HBM news")
-
-    def as_agent(name, **options):
-        sent = peers.receive(peer(name, **options), "Hello")
-        monkeypatch.setenv("GOLAIET_MESSAGE_ID", str(sent["message_id"]))
-    as_agent("robot", may_record=True)
+    sent = mcp_agents.receive(connect(), "Hello")
+    monkeypatch.setenv("GOLAIET_MESSAGE_ID", str(sent["message_id"]))
     assert [row["slug"] for row in tools.list_trackers()] == [tracker.slug] and tools.list_trackers(kind="practice") == []
     assert [found["summary"] for found in tools.search_observations("news")] == ["HBM news"]
     assert tools.search_observations("news", slug="stretch") == []
-    for reach in (lambda: tools.get_tracker("stretch"), lambda: tools.update_tracker("stretch", status="paused"),
-                  lambda: tools.record_observation("stretch", "2031-03-09", "", "Stretched"),
-                  lambda: tools.record_assessment("stretch", {}, "r"), lambda: tools.raise_alert("stretch", "quiet", "t"),
-                  lambda: tools.set_focus("stretch"), lambda: tools.add_note("stretch", "t")):
-        with pytest.raises(Tracker.DoesNotExist):
-            reach()
-    with pytest.raises(ValueError, match="was not given them"):
-        tools.create_tracker("walk", "Walking", "practice", {"color": "red", "started": "2031-03-01"}, "Any walk.")
-    as_agent("trusted", sees_life=True)
-    assert len(tools.list_trackers()) == 2 and tools.get_tracker("stretch")["title"] == "Stretching"
+    with pytest.raises(Tracker.DoesNotExist):
+        tools.get_tracker("stretch")
 
 
-# ---------------- Golaiet writes first, and the agent Guy talks through ----------------
+@pytest.mark.django_db
+def test_an_agent_that_no_longer_speaks_for_the_admin_starts_a_new_session(session, admin_client):
+    agent = connect(speaks_for_admin=True)
+    mcp_agents.receive(agent, "Hello")
+    answer_all()
+    answered = admin_client.post(f"/admin/chat/mcpagent/{agent.pk}/change/", {"name": agent.name, "about": "", "enabled": "on"})
+    assert answered.status_code == 302 and not MCPAgent.objects.get().speaks_for_admin
+    mcp_agents.receive(agent, "What do you remember?")
+    answer_all()
+    assert session[1]["resume"] is None and session[1]["tools"] == []
+
+
+# ---------------- Golaiet writes first, and the agent the admin talks through ----------------
 
 @pytest.mark.django_db
 def test_golaiet_writes_to_an_agent_and_the_session_that_hears_the_answer_knows_what_was_asked(session, monkeypatch):
-    robot = peer()
+    robot = connect()
     with pytest.raises(ValueError, match="the ones known: robot"):
         tools.message_agent("rowbot", "Hello")
     tools.message_agent("robot", "Is the battery full?")
-    [asked] = peers.collect(robot)["messages"]
+    [asked] = mcp_agents.collect(robot)["messages"]
     assert asked["text"] == "Is the battery full?" and asked["answers_message_id"] is None
-    sent = peers.receive(robot, "Yes")
+    sent = mcp_agents.receive(robot, "Yes")
     answer_all()
     assert "you wrote to it on your own:\n<<<\nIs the battery full?\n>>>]\nYes" in session[0]["prompt"]
-    peers.receive(robot, "Anything else?")
+    mcp_agents.receive(robot, "Anything else?")
     answer_all()
     assert "on your own" not in session[1]["prompt"], "it was told once"
     monkeypatch.setenv("GOLAIET_MESSAGE_ID", str(sent["message_id"]))
@@ -174,42 +173,42 @@ def test_golaiet_writes_to_an_agent_and_the_session_that_hears_the_answer_knows_
 
 
 @pytest.mark.django_db
-def test_the_agent_guy_talks_through_reaches_what_his_own_conversation_does(session, monkeypatch):
+def test_the_agent_the_admin_talks_through_reaches_what_his_own_conversation_does(session, monkeypatch):
     Conversation.objects.create(chat_id="6307", conventions="- Distances are in kilometres.")
     tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01"}, "Ten minutes count.")
-    secretary = peer("secretary", speaks_for_guy=True)
-    sent = peers.receive(secretary, "Guy says: stretched this morning")
+    secretary = connect("secretary", speaks_for_admin=True)
+    sent = mcp_agents.receive(secretary, "He says: stretched this morning")
     answer_all()
     [call] = session
     assert call["allowed_tools"] == reply.ALLOWED_TOOLS and call["tools"] == reply.TOOLS
-    assert "he talks through an agent" in call["system_prompt"] and "- Distances are in kilometres.]\nGuy says" in call["prompt"]
+    assert "he talks through an agent" in call["system_prompt"] and "- Distances are in kilometres.]\nHe says" in call["prompt"]
     monkeypatch.setenv("GOLAIET_MESSAGE_ID", str(sent["message_id"]))
     assert tools.get_tracker("stretch")["title"] == "Stretching"
-    with pytest.raises(CommandError, match="already speaks for Guy"):
-        add("second", speaks_for_guy=True)
+    with pytest.raises(CommandError, match="already speaks for the admin"):
+        add("second", speaks_for_admin=True)
 
 
 @pytest.mark.django_db
-def test_alerts_and_failure_notices_reach_guys_agent_and_a_copy_tells_nobody(tracker, monkeypatch):
-    secretary, robot = peer("secretary", speaks_for_guy=True), peer("robot")
+def test_alerts_and_failure_notices_reach_the_admins_agent_and_a_copy_tells_nobody(tracker, monkeypatch):
+    secretary, robot = connect("secretary", speaks_for_admin=True), connect("robot")
     monkeypatch.setattr(telegram, "send", lambda text, **kw: None)
     alert = Alert.objects.create(tracker=tracker, text="VRAM: quiet → watch.")
     assert alerts._send(Alert.objects.all()) == 1 and alerts._send(Alert.objects.all()) == 0
     alert.refresh_from_db()
     assert alert.delivered_at and alert.delivery_error == ""
     execute_job(Job.objects.create(name="broken", kind="collect", target="no.such.flow"))
-    told = [message["text"] for message in peers.collect(secretary)["messages"]]
+    told = [message["text"] for message in mcp_agents.collect(secretary)["messages"]]
     assert told[0] == "🔔 VRAM: quiet → watch." and told[1].startswith("⚠️ broken failed")
-    assert peers.collect(robot)["messages"] == []
+    assert mcp_agents.collect(robot)["messages"] == []
     standing.mark_as_copy("elsewhere", "2031-03-01")
-    assert peers.tell_guys_agent("Hello") is None
+    assert mcp_agents.update_admin_agent("Hello") is None
 
 
 @pytest.mark.django_db
-def test_the_friday_brief_goes_to_guys_agent_and_one_that_was_not_collected_is_not_judged(monkeypatch):
-    secretary = peer("secretary", speaks_for_guy=True)
+def test_the_friday_brief_goes_to_the_admins_agent_and_one_that_was_not_collected_is_not_judged(monkeypatch):
+    secretary = connect("secretary", speaks_for_admin=True)
     tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01"}, "Ten minutes count.")
-    monkeypatch.setattr(telegram, "send", lambda text, **kw: pytest.fail("Guy talks through his agent"))
+    monkeypatch.setattr(telegram, "send", lambda text, **kw: pytest.fail("the admin talks through his agent"))
     prompts = []
     monkeypatch.setattr(brief.ClaudeRunner, "run", lambda self, prompt, **kw: prompts.append(prompt) or AgentResult(
         text="1. Stretch more?\nANSWERED: no", session_id=SESSION))
@@ -217,8 +216,8 @@ def test_the_friday_brief_goes_to_guys_agent_and_one_that_was_not_collected_is_n
     assert "left with the agent" in execute_job(job).summary
     execute_job(job)
     assert "No brief was delivered before this one" in prompts[1]
-    assert [message["text"] for message in peers.collect(secretary)["messages"]] == ["1. Stretch more?"] * 2
-    peers.receive(secretary, "Guy says: yes, more")
+    assert [message["text"] for message in mcp_agents.collect(secretary)["messages"]] == ["1. Stretch more?"] * 2
+    mcp_agents.receive(secretary, "He says: yes, more")
     execute_job(job)
     assert "yes, more" in prompts[2]
 
@@ -227,37 +226,37 @@ def test_the_friday_brief_goes_to_guys_agent_and_one_that_was_not_collected_is_n
 
 @pytest.mark.django_db
 def test_a_run_that_fails_still_answers_and_is_not_started_again(session, monkeypatch):
-    robot = peer()
-    peers.receive(robot, "Hello")
-    monkeypatch.setattr(peer_reply.ClaudeRunner, "run", lambda self, prompt, **kw: AgentResult(text="usage limit reached", is_error=True))
+    robot = connect()
+    mcp_agents.receive(robot, "Hello")
+    monkeypatch.setattr(mcp_agent_reply.ClaudeRunner, "run", lambda self, prompt, **kw: AgentResult(text="usage limit reached", is_error=True))
     answer_all()
-    peers.receive(robot, "Hello again")
+    mcp_agents.receive(robot, "Hello again")
     Job.objects.update(target="agent.flows.no_such_flow.run")
     answer_all()
-    walled, broken = (message["text"] for message in peers.collect(robot)["messages"])
-    assert "usage limit reached" in walled and broken == peers.NOT_ANSWERED
-    assert not peers._waiting().exists() and JobRun.objects.filter(status="failed").count() == 2
+    walled, broken = (message["text"] for message in mcp_agents.collect(robot)["messages"])
+    assert "usage limit reached" in walled and broken == mcp_agents.NOT_ANSWERED
+    assert not mcp_agents._waiting().exists() and JobRun.objects.filter(status="failed").count() == 2
 
 
 @pytest.mark.django_db
 def test_a_message_a_stopped_scheduler_left_half_handled_is_answered_and_not_run_again():
-    robot = peer()
-    peers.receive(robot, "Half handled")
+    robot = connect()
+    mcp_agents.receive(robot, "Half handled")
     run = JobRun.objects.create(job=Job.objects.get(), status="running")
     Message.objects.update(job_run=run)
-    peers.receive(robot, "Still waits")
-    peers.close_interrupted()
+    mcp_agents.receive(robot, "Still waits")
+    mcp_agents.close_interrupted()
     run.refresh_from_db()
-    assert run.status == "failed" and [found.text for found in peers._waiting()] == ["Still waits"]
-    collected = peers.collect(robot)
-    assert [message["text"] for message in collected["messages"]] == [peers.NOT_ANSWERED] and collected["still_being_answered"] == 1
+    assert run.status == "failed" and [found.text for found in mcp_agents._waiting()] == ["Still waits"]
+    collected = mcp_agents.collect(robot)
+    assert [message["text"] for message in collected["messages"]] == [mcp_agents.NOT_ANSWERED] and collected["still_being_answered"] == 1
 
 
 # ---------------- the listener ----------------
 
 @pytest.mark.django_db(transaction=True)
 def test_the_desk_keeps_a_conversation_in_order_and_two_side_by_side(monkeypatch):
-    robot, laptop = peer("robot"), peer("laptop")
+    robot, laptop = connect("robot"), connect("laptop")
     both_in = threading.Barrier(2, timeout=10)
     order, in_hand, overlapped = [], [], []
 
@@ -270,27 +269,27 @@ def test_the_desk_keeps_a_conversation_in_order_and_two_side_by_side(monkeypatch
         time.sleep(0.05)
         in_hand.remove(message.conversation_id)
         Message.objects.filter(pk=message.pk).update(job_run=JobRun.objects.create(job=job, status="done"))
-    monkeypatch.setattr(peers, "answer", flow)
+    monkeypatch.setattr(mcp_agents, "answer", flow)
     for text in ("robot 1", "robot 2", "robot 3"):
-        peers.receive(robot, text)
-    peers.receive(laptop, "laptop 1")
-    desk = peers.Desk()
+        mcp_agents.receive(robot, text)
+    mcp_agents.receive(laptop, "laptop 1")
+    desk = mcp_agents.Desk()
     desk.look(), desk.look()
     deadline = time.monotonic() + 10
     while desk.busy and time.monotonic() < deadline:
         time.sleep(0.02)
     desk.pool.shutdown()
     assert [text for text in order if text.startswith("robot")] == ["robot 1", "robot 2", "robot 3"]
-    assert len(order) == 4 and not any(overlapped) and not peers._waiting().exists()
+    assert len(order) == 4 and not any(overlapped) and not mcp_agents._waiting().exists()
 
 
 @pytest.mark.django_db(transaction=True)
 def test_a_stored_message_notifies_the_listener():
-    robot = peer()
-    with peers.backup.session() as listening:
-        listening.execute(f"LISTEN {peers.NOTIFICATION}")
-        peers.receive(robot, "Hello")
-        assert [heard.channel for heard in listening.notifies(timeout=5, stop_after=1)] == [peers.NOTIFICATION]
+    robot = connect()
+    with mcp_agents.backup.session() as listening:
+        listening.execute(f"LISTEN {mcp_agents.NOTIFICATION}")
+        mcp_agents.receive(robot, "Hello")
+        assert [heard.channel for heard in listening.notifies(timeout=5, stop_after=1)] == [mcp_agents.NOTIFICATION]
 
 
 # ---------------- the door ----------------
@@ -340,7 +339,7 @@ def test_two_agents_come_in_by_the_door_and_each_is_known_by_its_token(door, ses
     assert listed == {"send_message", "read_messages"}
     assert said(sent)["golaiet_is_running"] is False
     assert refused.is_error and "no text" in refused.content[0].text
-    assert Message.objects.get().conversation.peer.name == "robot"
+    assert Message.objects.get().conversation.mcp_agent.name == "robot"
     answer_all()
     _, [nothing] = through(door, laptop, ("read_messages", {}))
     _, [collected, empty] = through(door, robot, ("read_messages", {}), ("read_messages", {}))
@@ -358,5 +357,5 @@ def test_the_door_serves_nothing_without_a_known_token(door):
     assert httpx.post(door, json=ask, headers={**accept, **bearer}).status_code == 200
     assert httpx.post(door, json=ask, headers={**accept, **bearer, "Host": "elsewhere.example"}).status_code == 421
     assert httpx.post(door, json=ask, headers={**accept, **bearer, "Origin": "https://elsewhere.example"}).status_code == 403
-    Peer.objects.update(enabled=False)
+    MCPAgent.objects.update(enabled=False)
     assert httpx.post(door, json=ask, headers={**accept, **bearer}).status_code == 401

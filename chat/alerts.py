@@ -1,4 +1,4 @@
-"""Alert delivery: to Telegram, and to the agent Guy talks through when there
+"""Alert delivery: to Telegram, and to the agent the admin talks through when there
 is one; landing in either is delivered. A flow calls deliver(run) once its session has exited and
 sends every alert that run raised; the tool server itself never talks to
 Telegram, so a crashed session leaves rows in admin, not half-sent messages.
@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from core.models import Alert
 
-from . import peers, telegram
+from . import mcp_agents, telegram
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ def _send(alerts) -> int:
     sent = 0
     for alert in alerts.filter(delivered_at__isnull=True).select_related("tracker", "job_run").order_by("created_at"):
         text = f"🔔 {alert.text}"
-        landed = [telegram.send(text), peers.tell_guys_agent(text, alert.job_run)]
+        landed = [telegram.send(text), mcp_agents.update_admin_agent(text, alert.job_run)]
         if any(place is not None for place in landed):
             alert.delivered_at = timezone.now()
             alert.delivery_error = ""

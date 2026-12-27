@@ -58,7 +58,7 @@ e2e:           ## the real chain with Claude and Telegram faked: a fresh stack o
 	$(E2E) up -d --build --wait
 	$(E2E) exec -T scheduler python -m tests.e2e.stack_check
 	$(E2E) run --rm migrate python manage.py seed_jobs
-	$(E2E) exec -T scheduler python -m tests.e2e.peers_check
+	$(E2E) exec -T scheduler python -m tests.e2e.mcp_agents_check
 	cd dashboard && npx playwright test; status=$$?; cd ..; \
 	  if [ $$status -ne 0 ]; then $(E2E) logs scheduler telegram; fi; \
 	  $(E2E) down -v; exit $$status
