@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from core import backup, standing
 from scheduler.dispatcher import execute_job
+from scheduler.management.commands.seed_jobs import SEED
 from scheduler.models import Job, JobRun
 
 from .models import Conversation, Message, MCPAgent
@@ -53,10 +54,41 @@ def hash_of(token: str) -> str:
 
 
 def agent_of(token: str) -> MCPAgent | None:
-    agent = MCPAgent.objects.filter(token_hash=hash_of(token), enabled=True).first()
+    agent = MCPAgent.objects.filter(Q(token_expires_at__isnull=True) | Q(token_expires_at__gt=timezone.now()),
+                                    token_hash=hash_of(token), enabled=True).first()
     if agent:
         MCPAgent.objects.filter(pk=agent.pk).update(last_seen_at=timezone.now())
     return agent
+
+
+def add(name: str, **fields) -> MCPAgent:
+    # A database from before this code has no job for agents' messages until seed_jobs runs; without it they would wait for ever.
+    job = next(fields for fields in SEED if fields["name"] == "mcp_agent_reply")
+    Job.objects.get_or_create(name=job["name"], defaults=job)
+    return MCPAgent.objects.create(name=name, **fields)
+
+
+def give_fixed_token(agent: MCPAgent) -> str:
+    """A token without an end, in place of whatever opened the door for this agent until now."""
+    token, token_hash = new_token()
+    set_tokens(agent, token_hash=token_hash)
+    return token
+
+
+def disconnect(agent: MCPAgent) -> None:
+    """Nothing the agent holds opens the door any more, and turning it on again does not bring that back."""
+    agent.enabled = False
+    set_tokens(agent)
+
+
+def set_tokens(agent: MCPAgent, **tokens) -> None:
+    """What opens the door for it from now on. What is not named is emptied,
+    and a pairing that was approved for it and not collected yet no longer counts."""
+    agent.pairing_set.all().delete()
+    fields = ["token_hash", "token_expires_at", "refresh_family", "refresh_hash", "replaced_refresh_hash", "refresh_expires_at"]
+    for field in fields:
+        setattr(agent, field, tokens.get(field))
+    agent.save(update_fields=[*fields, "enabled"])
 
 
 def conversation_with(agent: MCPAgent) -> Conversation:

@@ -96,7 +96,7 @@ in no file of the repo.
 **Other agents** come in by a public name of their own, on the same tunnel:
 one more public hostname of type HTTP to `localhost:8004`. That port is the
 door alone, and the door serves nothing without an agent's token, so this
-name takes no Access application. Not tried yet. In order:
+name takes no Access application. In order:
 
 1. The code is deployed (`make deploy`), and the name is added to
    `DJANGO_ALLOWED_HOSTS` in the host's `.env`; without it the door answers
@@ -105,7 +105,14 @@ name takes no Access application. Not tried yet. In order:
    protection must let the name through: an agent cannot pass a challenge.
 3. A check from anywhere: `curl -i -X POST https://<the agents' name>/mcp`
    answers 401.
-4. For each agent, a token, and the address and token given to it:
+4. An agent that can make web requests itself is paired: it shows a code,
+   and the code is typed at `/admin/chat/mcpagent/pair/` on the dashboard's
+   address. Nothing is copied to it. What it is told is `docs/ops/AGENTS.md`.
+   That page's address comes from the first of `DJANGO_CSRF_TRUSTED_ORIGINS`,
+   so whoever asks the door for a code learns the dashboard's public name;
+   the Access application and the admin's login stand in front of it.
+5. Any other agent gets a token made by hand, and the one the admin talks
+   through always does:
 
 ```bash
 docker compose exec scheduler python manage.py add_mcp_agent <name> --about "<who it is>"
@@ -117,8 +124,9 @@ claude mcp add --transport http golaiet https://<the agents' name>/mcp --header 
 
 An agent has to be able to send a fixed header. Claude Code can. In the
 Claude apps (web, desktop, phone) request headers are a beta that not every
-account has; without it they connect only by an OAuth sign-in, which the
-door does not have.
+account has; without it, and in a ChatGPT plugin, they connect only by an
+OAuth sign-in through the browser, which the door does not have: a pairing
+is not that.
 
 SSH over the tunnel reaches the host's own login, so the host takes keys
 alone (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). The Mac
