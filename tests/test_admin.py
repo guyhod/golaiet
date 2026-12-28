@@ -52,6 +52,15 @@ def test_a_tracker_added_in_the_admin_gets_its_jobs_and_a_bad_subject_is_refused
     assert Job.objects.get(name="collect:ceg").schedule == "0 7 * * mon"
     assert Tracker.objects.get(slug="ceg").brief == "Nuclear baseload, bought low."
 
+    # An hour of his own: taken, kept by a save that does not touch it, and a bad one is refused in the form.
+    chosen = {**fields, "brief": "Nuclear baseload, bought low.", "cadence": "0 18 * * wed"}
+    for _ in range(2):
+        assert client.post(f"/admin/core/tracker/{tracker.pk}/change/", chosen).status_code == 302
+        assert Job.objects.get(name="collect:ceg").schedule == "0 18 * * wed"
+    refused = client.post(f"/admin/core/tracker/{tracker.pk}/change/", {**chosen, "cadence": "0 18 * * 3"})
+    assert refused.status_code == 200 and "cadence must be one of" in refused.content.decode()
+    assert client.post(f"/admin/core/tracker/{tracker.pk}/change/", {**chosen, "cadence": "weekly"}).status_code == 302
+
     page = client.get(f"/admin/core/tracker/{tracker.pk}/prompts/").content.decode()
     assert "collect:ceg · 0 7 * * mon" in page and "Golaiet's collector" in page and "Nuclear baseload, bought low." in page
 

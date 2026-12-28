@@ -1,5 +1,5 @@
 """The schedule as rows. Job rows are the single source of truth for what
-recurs; the scheduler process derives APScheduler jobs from them every 30 s,
+runs and when; the scheduler process derives APScheduler jobs from them every 30 s,
 so editing a job in admin takes effect live. JobRun is the run log, the cost
 ledger and the heartbeat: no run in N minutes is itself the alarm."""
 from django.db import models
@@ -21,10 +21,12 @@ class Job(models.Model):
         DIGEST = "digest"        # cross-tracker summary (later phase)
         HEARTBEAT = "heartbeat"  # liveness record
         BACKUP = "backup"        # the nightly dump of the database
+        REMINDER = "reminder"    # a text the admin asked to be sent at a time
 
     class Trigger(models.TextChoices):
         INTERVAL = "interval"
         CRON = "cron"
+        ONCE = "once"            # one time; the row is switched off after it
         MANUAL = "manual"        # never scheduled; executed off-schedule by code (the reply job, per message)
 
     name = models.CharField(max_length=200, unique=True, help_text="e.g. collect:vram-supply, heartbeat")
@@ -35,7 +37,7 @@ class Job(models.Model):
     schedule = models.CharField(
         max_length=100,
         blank=True,
-        help_text="interval: seconds (e.g. 1800) · cron: 'm h dom mon dow' in the Django time zone (e.g. '0 7 * * mon') · manual: empty")
+        help_text="interval: seconds (e.g. 1800) · cron: 'm h dom mon dow' in the Django time zone (e.g. '0 7 * * mon') · once: an ISO time with its offset · manual: empty")
     target = models.CharField(max_length=300, help_text="Dotted path to a callable: run(job, **params)")
     params = models.JSONField(default=dict, blank=True)
     misfire_grace_sec = models.PositiveIntegerField(

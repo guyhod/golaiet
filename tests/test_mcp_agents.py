@@ -448,3 +448,14 @@ def test_the_door_serves_nothing_without_a_known_token(door):
     assert httpx.post(door, json=ask, headers={**accept, **bearer, "Origin": "https://elsewhere.example"}).status_code == 403
     MCPAgent.objects.update(enabled=False)
     assert httpx.post(door, json=ask, headers={**accept, **bearer}).status_code == 401
+
+
+@pytest.mark.django_db
+def test_schedules_and_reminders_are_the_admins_agents_to_set_and_nobody_elses(session):
+    """The door hands both a message; what differs is the tools their sessions get."""
+    for agent in (connect("own", speaks_for_admin=True), connect("robot")):
+        mcp_agents.receive(agent, "Remind me at eight")
+    answer_all()
+    reached = [asked["allowed_tools"] for asked in session]
+    assert "mcp__golaiet__*" in reached[0]
+    assert reached[1] == mcp_agent_reply.QUESTION_TOOLS and not any("reminder" in tool or "update" in tool for tool in reached[1])

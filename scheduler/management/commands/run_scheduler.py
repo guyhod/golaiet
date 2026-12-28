@@ -17,6 +17,7 @@ import os
 import sys
 import threading
 
+from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.jobstores.memory import MemoryJobStore
 from apscheduler.schedulers.blocking import BlockingScheduler
 from django.core.management.base import BaseCommand, CommandError
@@ -28,7 +29,7 @@ from chat import telegram
 from chat.mcp_agents import listen_forever
 from chat.poller import poll_forever
 from core import standing
-from scheduler.jobs import SYNC_INTERVAL_SEC, sync_jobs
+from scheduler.jobs import QUICK, SYNC_INTERVAL_SEC, sync_jobs
 from scheduler.jobs import timezone as scheduler_timezone
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,7 @@ class Command(BaseCommand):
     def run(self, lock: standing.SchedulerLock) -> None:
         scheduler = BlockingScheduler(timezone=scheduler_timezone())
         scheduler.add_jobstore(MemoryJobStore(), "default")
+        scheduler.add_executor(ThreadPoolExecutor(4), QUICK)
         stopped_because: list[str] = []
 
         def sync_entry():
@@ -71,7 +73,7 @@ class Command(BaseCommand):
                 close_old_connections()
 
         scheduler.add_job(sync_entry, "interval", seconds=SYNC_INTERVAL_SEC,
-                          next_run_time=timezone.now(), id="_job_sync", coalesce=True, max_instances=1)
+                          next_run_time=timezone.now(), id="_job_sync", executor=QUICK, coalesce=True, max_instances=1)
 
         # On the credentials alone, not on configured(): that also reads the mark, which this start read a
         # moment ago and the tick reads from now on, and one failed read here would leave a live scheduler
