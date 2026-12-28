@@ -128,6 +128,11 @@ def country(iso3: str):
     return found
 
 
+def measures(subject: dict) -> dict[str, dict]:
+    """The numbers a widget can draw."""
+    return {"score": {"from": "assessment", "field": "peace_score", "unit": ""}}
+
+
 def validate_subject(subject: dict) -> dict:
     """Checks the code and fills the name and numeric id from the ISO list."""
     validate(subject, SUBJECT_SCHEMA, "subject")

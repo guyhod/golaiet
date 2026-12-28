@@ -12,8 +12,8 @@ from django.utils import timezone
 from ninja import NinjaAPI
 
 from chat import telegram
-from core import kinds, life
-from core.models import Alert, Assessment, Focus, Observation, Tracker
+from core import kinds, life, widgets
+from core.models import Alert, Assessment, Focus, Observation, Tracker, Widget
 from scheduler.models import JobRun
 
 api = NinjaAPI(title="Golaiet", version="0.1")
@@ -100,6 +100,12 @@ def prices(request, slug: str, days: int = 30):
     since = timezone.now() - timedelta(days=max(1, min(days, 366)))
     ticks = get_object_or_404(Tracker, slug=slug).observations.filter(observed_at__gte=since, payload__has_key="price").order_by("observed_at")
     return [{"at": tick.observed_at, "price": tick.payload["price"]} for tick in ticks]
+
+
+@api.get("/widgets")
+def board_widgets(request):
+    """The board: every widget in its order, with what it draws."""
+    return [widgets.draw(widget) for widget in Widget.objects.prefetch_related("trackers")]
 
 
 @api.get("/life")

@@ -4,6 +4,7 @@ import type { Alert, Focus, Health, Tracker } from "./api";
 import { usePolled } from "./polled";
 import { Module } from "./Module";
 import { firstTime } from "./pushed";
+import { Board } from "./views/Board";
 import { Globe } from "./views/Globe";
 import { Life, type Pushed } from "./views/life/Life";
 import { News } from "./views/News";
@@ -11,17 +12,18 @@ import { Overview } from "./views/Overview";
 import { Stocks } from "./views/Stocks";
 import { viewFor } from "./views";
 
-/** The screen is the globe (the default), the stocks, the news room, Guy's life or the list of tiles; the
- *  bar switches them. A country tracker opens on the globe and a practice or a campaign on the Life
+/** The screen is the globe (the default), the board of widgets, the stocks, the news room, Guy's life or the
+ *  list of tiles; the bar switches them. A country tracker opens on the globe and a practice or a campaign on the Life
  *  screen, their kinds' views; any other tracker opens in its own view as a module over the screen. A
  *  focus event from a conversation opens or closes either, and so does a click on a tile.
  *
  *  At /life the app is the wall: the Life screen alone, with no bar to leave it by. A focus pushed about
  *  a tracker of another kind is ignored there, so a question about a stock never takes the wall away. */
 export type Open = { slug: string; view: string; params: Record<string, unknown> } | null;
-type Screen = "globe" | "stocks" | "news" | "life" | "list";
-const SCREENS: [Screen, string][] = [["globe", "Globe"], ["stocks", "Stocks"], ["news", "News"], ["life", "Life"], ["list", "List"]];
+type Screen = "globe" | "board" | "stocks" | "news" | "life" | "list";
+const SCREENS: [Screen, string][] = [["globe", "Globe"], ["board", "Board"], ["stocks", "Stocks"], ["news", "News"], ["life", "Life"], ["list", "List"]];
 const LIFE_VIEW = "campaign_map";
+const BOARD_VIEW = "board";
 const WALL = window.location.pathname.replace(/\/$/, "") === "/life";
 
 const ALERT_BANNER_HOURS = 24;
@@ -63,6 +65,10 @@ export function App() {
           if (!firstTime(pushed.set_at)) return;
           setScreen("life");
           setPushedLife({ slug: pushed.tracker, params: pushed.view_params, at: pushed.set_at });
+          setOpen(null);
+        } else if (pushed.view === BOARD_VIEW) {
+          if (WALL || !firstTime(pushed.set_at)) return;
+          setScreen("board");
           setOpen(null);
         } else {
           show(pushed.tracker, pushed.view, pushed.view_params);
@@ -125,6 +131,8 @@ export function App() {
 
       {screen === "globe" ? (
         <main className="full"><Globe shown={picked} onShow={setPicked} /></main>
+      ) : screen === "board" ? (
+        <main><Board key={focus?.set_at} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
       ) : screen === "stocks" ? (
         <main><Stocks trackers={trackers} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
       ) : screen === "news" ? (

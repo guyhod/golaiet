@@ -3,7 +3,8 @@
 A kind owns the shape of a tracker's subject, of its observations' payload and
 of its assessments' state; its ordered LEVELS (coolest first); the prompts that
 collect and judge for it; the rule that turns a new assessment into an alert
-(alert_for); and the jobs a tracker of that kind gets, from its subject (jobs).
+(alert_for); the jobs a tracker of that kind gets, from its subject (jobs); and
+the numbers a widget can draw from it, if it has any (measures).
 Adding a kind is a code change; adding a tracker of an existing kind is rows."""
 import datetime
 import re

@@ -32,6 +32,11 @@ def jobs(subject: dict) -> tuple[dict, ...]:
     return JOBS
 
 
+def measures(subject: dict) -> dict[str, dict]:
+    """The numbers a widget can draw. The listing's currency is not stored, so the price names no unit."""
+    return {"price": {"from": "observation", "field": "price", "unit": ""}}
+
+
 def validate_subject(subject: dict) -> dict:
     subject = validate(subject, SUBJECT_SCHEMA, "subject")
     ticker = subject["ticker"].strip().upper()

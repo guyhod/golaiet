@@ -9,6 +9,9 @@ same thing every time.
     Track <title> [hourly|daily|weekly]   create_tracker (topic kind)
     Show me <title>                       set_focus on that tracker
     Show everything                       set_focus with no tracker
+    Follow <title> in <unit>: <number>    create_tracker (topic kind with a reading), then its first reading
+    Widget <title>: <kind> of <tracker>   add_widget, then set_focus on the board
+    Remove widget <title>                 remove_widget
     Mark <title> <level>                  record_assessment at that level
     Practice <title>                      create_tracker (practice kind, a gap)
     Did <title>                           record_observation on the day the message was sent
@@ -79,6 +82,23 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
     if head == "show me":
         title = " ".join(words[2:])
         return "set_focus", {"slug": slug_of(title)}, f"{title} is on screen."
+    if words and words[0].lower() == "follow":
+        named, _, number = " ".join(words[1:]).partition(": ")
+        title, _, unit = named.rpartition(" in ")
+        slug = slug_of(title)
+        return [("create_tracker", {"slug": slug, "title": title, "kind": "topic", "brief": f"Follow {title}.", "cadence": "daily",
+                                    "subject": {"query": title, "reading": title, "unit": unit}}),
+                ("record_observation", {"slug": slug, "observed_at": sent_day, "source_url": "https://rates.example/today",
+                                        "summary": f"{title} is {number}.", "payload": {"figure": float(number), "reading": True}})], \
+            f"Following {title}."
+    if words and words[0].lower() == "widget":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        kind, _, tracker = rest.partition(" of ")
+        return [("add_widget", {"slug": slug_of(title), "title": title, "kind": kind, "trackers": [slug_of(tracker)]}),
+                ("set_focus", {"board": True})], f"{title} is on the board."
+    if head == "remove widget":
+        title = " ".join(words[2:])
+        return "remove_widget", {"slug": slug_of(title)}, f"{title} is off the board."
     if words and words[0].lower() == "mark":
         title, level = " ".join(words[1:-1]), words[-1].lower()
         return "record_assessment", {"slug": slug_of(title), "state": {"level": level},

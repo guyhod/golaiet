@@ -39,6 +39,23 @@ export type TrackerDetail = Tracker & {
 
 export type PricePoint = { at: string; price: number };
 
+export type Point = { at: string; value: number };
+
+/** One tracker's number on a widget: its latest value whatever its age, and its points in the widget's window. */
+export type Series = { slug: string; title: string; unit: string; latest: Point | null; points: Point[] };
+
+export type Widget = {
+  slug: string;
+  title: string;
+  kind: "number" | "line" | "bars" | "levels" | "list";
+  wide: boolean;
+  options: { measure?: string; days?: number; limit?: number };
+  trackers: { slug: string; view: string }[];
+  series: Series[];
+  levels: { slug: string; title: string; level: string | null; level_rank: number; at: string | null }[];
+  news: { id: number; slug: string; title: string; observed_at: string; source_url: string; summary: string }[];
+};
+
 export type Alert = {
   id: number;
   tracker: string;

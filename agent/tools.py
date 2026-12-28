@@ -1,4 +1,4 @@
-"""The eleven functions the agent may call. Registered as MCP
+"""The fifteen functions the agent may call. Registered as MCP
 tools by `manage.py mcp_tools`; name, docstring and type hints become the tool
 name, description and schema the model sees. Each call is one short unit of
 ORM work; provenance (which run, which message) comes from the environment the
@@ -6,6 +6,7 @@ runner put in the per-run MCP config."""
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -13,13 +14,14 @@ from zoneinfo import ZoneInfo
 from apscheduler.triggers.cron import CronTrigger
 from django.conf import settings
 from django.core.validators import URLValidator
+from django.db import transaction
 from django.utils import timezone
 
 from chat import mcp_agents
 from chat.models import Message, MCPAgent
-from core import kinds, life
+from core import kinds, life, widgets
 from core.kinds import practice
-from core.models import Alert, Assessment, Focus, Observation, Tracker
+from core.models import Alert, Assessment, Focus, Observation, Tracker, Widget
 from scheduler.models import Job
 
 
@@ -193,9 +195,10 @@ def get_tracker(slug: str, observations: int = 20) -> dict:
 
 def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, cadence: str = "weekly") -> dict:
     """Start tracking something new. slug: short, lowercase, hyphens (e.g. vram-supply, isr).
-    kind: topic (a web-researched subject), country_risk (one country's war risk and peace score),
+    kind: topic (a web-researched subject; also any number to follow over time, such as a rate or a price), country_risk (one country's war risk and peace score),
     stock (a listed company against a buy price), practice (a habit of Guy's, counted from his reports) or
-    campaign (a lane of stations on his life map). subject: the kind's fields (topic: {"query": ..., "regions": [...]};
+    campaign (a lane of stations on his life map). subject: the kind's fields (topic: {"query": ..., "regions": [...]},
+    with "reading": the number to read on every run, in words, and "unit": its unit, when a number is to be followed;
     country_risk: {"iso3": "ISR"}, with "desk": ["security", "political_stability"] for a daily news desk on those
     lenses; stock: {"ticker": "CEG", "good_below": 170}; practice: {"color": "green" for days without something he
     wants to avoid (a streak that an event breaks; a long streak is good) or "red" for something he wants to happen
@@ -275,16 +278,22 @@ def record_observation(slug: str, observed_at: str, source_url: str, summary: st
     summary: one or two sentences in your words with the figure if there is one; on a practice or a campaign,
     Guy's own words. payload: only the fields the tracker kind allows (campaign: {"station": id} when the fact
     is about one station; practice: {"retracts": id} to take back a wrong observation).
-    A source_url already filed for this tracker is not filed again. For a practice the result carries day (the
+    A source_url already filed for this tracker is not filed again, except as a topic's reading (payload
+    {"figure": number, "reading": true}), which is one page read again and again. For a practice the result carries day (the
     event day), previous_day (the event day before it) and days_between."""
     tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     payload = kind_module.validate_payload(payload or {})
     if not summary.strip():
         raise ValueError("summary must not be empty")
+    if payload.get("reading") and not tracker.subject.get("reading"):
+        raise ValueError(f"{slug} keeps no reading: its subject names none")
     if source_url:
         URLValidator()(source_url)
-        existing = tracker.observations.filter(source_url=source_url).first()
+        filed = tracker.observations.filter(source_url=source_url)
+        if payload.get("reading"):
+            filed = filed.filter(payload__reading=True, observed_at=_parse_when(observed_at, "observed_at"))
+        existing = filed.first()
         if existing is not None:
             return dict(_observation_dict(existing), duplicate=True)
     observation = Observation.objects.create(
@@ -376,19 +385,116 @@ def raise_alert(slug: str, level: str, text: str) -> dict:
     return dict(_alert_dict(alert), duplicate=False)
 
 
-def set_focus(slug: str | None = None, view_params: dict | None = None, note: str = "") -> dict:
+def set_focus(slug: str | None = None, view_params: dict | None = None, note: str = "", board: bool = False) -> dict:
     """Move the dashboard. slug: show this tracker in its own view; omit it to return to the overview of
-    every tracker. view_params: parameters of that view, if it takes any (a campaign: {"station": id} opens
+    every tracker. board: true, without a slug, shows the board of widgets. view_params: parameters of that view, if it takes any (a campaign: {"station": id} opens
     that station). note: one short line shown on screen with it, e.g. what Guy asked."""
+    if board and slug:
+        raise ValueError("board shows the widgets and slug shows one tracker: give one of them")
     focus = Focus.current()
     tracker = _trackers().get(slug=slug) if slug else None
     focus.tracker = tracker
-    focus.view = tracker.view if tracker else Focus.OVERVIEW
+    focus.view = tracker.view if tracker else Focus.BOARD if board else Focus.OVERVIEW
     focus.view_params = view_params or {}
     focus.note = note.strip()
     focus.set_by_message_id = _message_id()
     focus.save()
     return _focus_dict(focus)
+
+
+def _widget_dict(widget: Widget) -> dict:
+    return {"slug": widget.slug, "title": widget.title, "kind": widget.kind, "position": widget.position, "wide": widget.wide,
+            "trackers": [tracker.slug for tracker in widget.trackers.all()], **widget.options,
+            "has_data": widgets.has_data(widgets.draw(widget))}
+
+
+def _named_trackers(slugs: list[str]) -> list[Tracker]:
+    found = {tracker.slug: tracker for tracker in _trackers().filter(slug__in=slugs)}
+    missing = [slug for slug in slugs if slug not in found]
+    if missing:
+        raise ValueError(f"no tracker is named {', '.join(missing)}; list_trackers has the names")
+    return list(found.values())
+
+
+def list_widgets() -> list[dict]:
+    """The widgets on the dashboard's board, in their order. has_data false: nothing is recorded yet for it to draw."""
+    return [_widget_dict(widget) for widget in Widget.objects.all()]
+
+
+def add_widget(slug: str, title: str, kind: str, trackers: list[str], measure: str | None = None, days: int | None = None,
+               limit: int | None = None, wide: bool = False, position: int | None = None) -> dict:
+    """Put a widget on the dashboard's board. It draws what trackers record and holds nothing itself, so what it is
+    to show must be tracked first (create_tracker). slug: short, lowercase, hyphens. title: the words above it.
+    kind: number (one tracker's latest value, large, with its change), line (a value over time, up to 6 trackers),
+    bars (the latest value of 2 to 12 trackers side by side), levels (the level each tracker was last judged at) or
+    list (the newest observations). trackers: slugs; not the life trackers, which have their own screen.
+    measure, for number, line and bars: price (a stock), score (a country's peace score, a topic's score) or
+    reading (a topic whose subject has a reading); left out, the first that the trackers share.
+    days, for number and line: how far back (30). limit, for list: how many rows (6). wide: two columns.
+    position: 1 is first; left out, last. In the result has_data false means that nothing is recorded yet and the
+    widget fills with the tracker's next run; say so in the reply."""
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug) or len(slug) > 50:
+        raise ValueError("slug must be lowercase letters, digits and hyphens, 50 at most")
+    if Widget.objects.filter(slug=slug).exists():
+        raise ValueError(f"widget {slug!r} already exists; use update_widget")
+    title = _widget_title(title)
+    drawn = _named_trackers(trackers)
+    options = widgets.validate(kind, drawn, {"measure": measure, "days": days, "limit": limit})
+    with transaction.atomic():
+        widget = Widget.objects.create(slug=slug, title=title, kind=kind, options=options, wide=wide, created_by_message_id=_message_id())
+        widget.trackers.set(drawn)
+        widgets.place(widget, position)
+    return _widget_dict(widget)
+
+
+def _widget_title(title: str) -> str:
+    title = title.strip()
+    if not title or len(title) > 120:
+        raise ValueError("title must have 1 to 120 characters")
+    return title
+
+
+def update_widget(slug: str, title: str | None = None, kind: str | None = None, trackers: list[str] | None = None,
+                  measure: str | None = None, days: int | None = None, limit: int | None = None, wide: bool | None = None,
+                  position: int | None = None) -> dict:
+    """Change a widget on the board; the fields are add_widget's, and the omitted ones are untouched. trackers replaces
+    the whole list. A new kind keeps the options that it takes too and drops the rest."""
+    widget = _widget(slug)
+    drawn = list(widget.trackers.all()) if trackers is None else _named_trackers(trackers)
+    if title is not None:
+        widget.title = _widget_title(title)
+    if any(value is not None for value in (kind, trackers, measure, days, limit)):
+        kept = {name: value for name, value in widget.options.items() if name in widgets.OPTIONS.get(kind or widget.kind, ())}
+        if trackers is not None:
+            shared = [set(widgets.measures(tracker)) for tracker in drawn]
+            if not all(kept.get("measure") in names for names in shared):
+                kept.pop("measure", None)   # the new trackers do not all offer the old number
+        given = {name: value for name, value in {"measure": measure, "days": days, "limit": limit}.items() if value is not None}
+        widget.options = widgets.validate(kind or widget.kind, drawn, {**kept, **given})
+        widget.kind = kind or widget.kind
+    if wide is not None:
+        widget.wide = wide
+    with transaction.atomic():
+        widget.save()
+        widget.trackers.set(drawn)
+        if position is not None:
+            widgets.place(widget, position)
+    return _widget_dict(widget)
+
+
+def remove_widget(slug: str) -> dict:
+    """Take a widget off the board. Its trackers and everything they recorded stay."""
+    widget = _widget(slug)
+    removed = _widget_dict(widget)
+    widget.delete()
+    return {"removed": removed}
+
+
+def _widget(slug: str) -> Widget:
+    widget = Widget.objects.filter(slug=slug).first()
+    if widget is None:
+        raise ValueError(f"no widget is named {slug!r}; list_widgets has the names")
+    return widget
 
 
 def add_note(slug: str, text: str) -> dict:
@@ -439,4 +545,5 @@ def message_agent(name: str, text: str) -> dict:
 
 
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
-       record_assessment, raise_alert, set_focus, add_note, message_agent)
+       record_assessment, raise_alert, set_focus, list_widgets, add_widget, update_widget, remove_widget, add_note,
+       message_agent)
