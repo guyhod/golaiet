@@ -6,6 +6,8 @@ collect and judge for it; the rule that turns a new assessment into an alert
 (alert_for); the jobs a tracker of that kind gets, from its subject (jobs); and
 the numbers it offers, if it has any (MEASURES: where each is kept). VIEW_PARAMS
 names what a focus can point at inside the kind's view.
+One kind, `journal`, leaves the shape of its payload to each tracker, whose subject names the fields
+(payload_fields, entry, check_change).
 Adding a kind is a code change; adding a tracker of an existing kind is rows."""
 import datetime
 import re
@@ -13,9 +15,13 @@ from importlib import import_module
 
 from scheduler import crontab
 
-NAMES = ("topic", "country_risk", "stock", "practice", "campaign")
+NAMES = ("topic", "country_risk", "stock", "practice", "campaign", "journal")
 # The two kinds of Guy's own life; they share a screen and have no schedule.
 LIFE = ("practice", "campaign")
+# What only the admin's own sessions may know of (agent.tools._trackers).
+PRIVATE = (*LIFE, "journal")
+# The kinds where an observation can take an older one back (core.models.Observations.counted).
+TAKEN_BACK = ("practice", "journal")
 
 # Cadence words the agent may use, as crontab in settings.TIME_ZONE.
 CADENCES = {
@@ -51,7 +57,8 @@ def get(name: str):
 
 def fields(name: str) -> dict[str, dict[str, type]]:
     """What the JSON of a kind's rows holds, by its own schemas: subject, payload and state, each a field and its
-    type. A kind whose state is nested, or has no schema of this form, names the fields itself (STATE_FIELDS)."""
+    type. A kind whose state is nested, or has no schema of this form, names the fields itself (STATE_FIELDS).
+    A journal's payload is each tracker's own (its payload_fields) and is not here."""
     module = get(name)
     plain = {holder: {field: expected for field, (expected, _) in getattr(module, f"{holder.upper()}_SCHEMA", {}).items()}
              for holder in ("subject", "payload", "state")}

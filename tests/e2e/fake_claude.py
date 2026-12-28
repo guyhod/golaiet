@@ -29,6 +29,10 @@ same thing every time.
     Mark <title> <level>                  record_assessment at that level
     Practice <title>                      create_tracker (practice kind, a gap)
     Did <title>                           record_observation on the day the message was sent
+    Journal <title>: <field> in <unit>    create_tracker (journal kind, that number and a yes or no named good)
+    Enter <title>: <field> <number>       record_observation, an entry of that journal
+    Correct <title>: <field> <number>     search_observations for its newest entry, then the entry that replaces it
+    Average <title>: <field> on <page>    add_component, a number with that field's average by day
     Remind <text>                         create_reminder, once, a few seconds from now
     Lane <title>: <station>               create_tracker (campaign kind), the fact, then the lane's first state
 
@@ -69,6 +73,30 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
         return "create_tracker", {"slug": slug_of(title), "title": title, "kind": "practice",
                                   "subject": {"color": "red", "started": sent_day},
                                   "brief": "Any time it happens counts."}, f"{title} is a practice."
+    if words and words[0].lower() == "journal":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        field, _, unit = rest.partition(" in ")
+        return "create_tracker", {"slug": slug_of(title), "title": title, "kind": "journal", "brief": f"{title}, as told.",
+                                  "subject": {"fields": [{"name": field, "type": "number", "unit": unit, "min": 0}, {"name": "good", "type": "bool"}]}}, \
+            f"{title} is a journal."
+    if words and words[0].lower() == "enter":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        field, _, number = rest.partition(" ")
+        return "record_observation", {"slug": slug_of(title), "observed_at": sent_day, "source_url": "", "summary": prompt.strip(),
+                                      "payload": {field: float(number)}}, f"Recorded {title}."
+    if words and words[0].lower() == "correct":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        field, _, number = rest.partition(" ")
+        return [("search_observations", {"query": title, "slug": slug_of(title), "limit": 1}),
+                ("record_observation", {"slug": slug_of(title), "observed_at": sent_day, "source_url": "", "summary": prompt.strip(),
+                                        "payload": {"replaces": PREVIOUS_ID, field: float(number)}})], f"Corrected {title}."
+    if words and words[0].lower() == "average":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        field, _, page = rest.partition(" on ")
+        return "add_component", {"slug": f"{slug_of(title)}-average", "page": slug_of(page), "type": "number", "title": f"{title} average",
+                                 "config": {"unit": "h"},
+                                 "source": {"query": {"from": "observations", "trackers": [slug_of(title)], "group": {"by": ["tracker.slug"]},
+                                                      "columns": {"value": {"field": f"payload.{field}", "take": "avg"}}}}}, f"{title} average is on {page}."
     if words and words[0].lower() == "remind":
         text = " ".join(words[1:])
         due = datetime.now(timezone.utc) + timedelta(seconds=5)

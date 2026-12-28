@@ -44,7 +44,10 @@ class TrackerForm(forms.ModelForm):
         cleaned = super().clean()
         if cleaned.get("kind") and cleaned.get("subject") is not None:
             try:
-                cleaned["subject"] = kinds.get(cleaned["kind"]).validate_subject(cleaned["subject"])
+                kind_module = kinds.get(cleaned["kind"])
+                cleaned["subject"] = kind_module.validate_subject(cleaned["subject"])
+                if self.instance.pk and self.instance.kind == cleaned["kind"] and hasattr(kind_module, "check_change"):
+                    kind_module.check_change(self.instance, cleaned["subject"])
             except ValueError as problem:
                 self.add_error("subject", str(problem))
         return cleaned

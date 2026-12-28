@@ -214,15 +214,15 @@ main:has(> .page) { overflow-y: auto; }
 .component .rows li[aria-current] { outline: 2px solid var(--text); outline-offset: 0.2rem; border-radius: 0.3rem; }
 .component .parts > * + *::before { content: "·"; margin-inline: 0.4rem; display: inline-block; }
 .component .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-/* A table wider than its component scrolls inside it. */
-.component .table { overflow: auto; min-height: 0; }
-.component table { width: 100%; border-collapse: collapse; }
-.component th { color: var(--muted); font-size: 0.85rem; font-weight: 600; text-align: start; position: sticky; top: 0; background: var(--panel); }
-.component th, .component td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-.component td:first-child { min-width: 6.5rem; }
-.component td.number, .component th.number { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.component tbody tr:last-child td { border-bottom: 0; }
-.component tr[aria-current] { outline: 2px solid var(--text); outline-offset: -2px; }
+/* A table wider than its component scrolls inside it. A journal's entries are the same table. */
+:is(.component, .journal) .table { overflow: auto; min-height: 0; }
+:is(.component, .journal) table { width: 100%; border-collapse: collapse; }
+:is(.component, .journal) th { color: var(--muted); font-size: 0.85rem; font-weight: 600; text-align: start; position: sticky; top: 0; background: var(--panel); }
+:is(.component, .journal) th, :is(.component, .journal) td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+:is(.component, .journal) td:first-child { min-width: 6.5rem; }
+:is(.component, .journal) td.number, :is(.component, .journal) th.number { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+:is(.component, .journal) tbody tr:last-child td { border-bottom: 0; }
+:is(.component, .journal) tr[aria-current] { outline: 2px solid var(--text); outline-offset: -2px; }
 .component td button { text-align: start; }
 .component td button:hover { text-decoration: underline; }
 .component .level-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; width: 100%; }

@@ -34,6 +34,9 @@ creates rows and schedules jobs. It does not deploy anything. Only a new
 | A stock I hold | `stock` | ticker + thresholds | price every 15 min in market hours; news daily | threshold crossing; "thesis assumption changed" | price panel + evidence list | alert when a line is crossed |
 | VRAM supply and pricing (X) | `topic` | query | scheduled research of vendor pages, news | supply/price trend with reason | feed | digest; alert on a sharp change |
 
+What is told and not looked up (sleep, spending) is a `journal`: its fields are
+part of the row, so it needs no new code either.
+
 Three of the four need no new code once the `topic` and `country_risk`
 kinds exist. That is the test of the framing.
 

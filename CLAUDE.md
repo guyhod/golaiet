@@ -32,7 +32,7 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   the protocol; logging goes to stderr.
 - **A prompt never repeats a value that lives in the data.** Tracker lists,
   cadences and schemas reach the model through tools, not prompt text.
-- **Agents never alter the schema.** A new tracker is rows; a new kind is a
+- **Agents never alter the schema.** A new tracker is rows, and so are the fields of a journal (its subject names them, `core/kinds/journal.py` checks them); a new kind is a
   module under `core/kinds/` plus a view.
 - **The tool server never talks to Telegram.** Alerts a session raises are
   rows; the flow delivers them after the CLI has exited (`chat/alerts.py`).
@@ -123,7 +123,7 @@ Three layers, and every push runs all three in GitHub Actions
 ```
 config/      settings, urls, wsgi
 core/        Tracker, Observation, Assessment, Alert, Page, Component, DashboardVersion, Focus, pages.py (the pages as the screen reads them), components/ (one module per component type, and series.py, what line and number share), query.py (the one query grammar: check, run, describe), source.py (a component's content: a query or written values), versions.py (the dashboard before each change, and the way back), kinds/ (one module per tracker kind: topic, country_risk, stock,
-             practice, campaign), life.py (the life board, built from the rows on every read),
+             practice, campaign, journal), life.py (the life board, built from the rows on every read),
              management/commands/import_life.py (the vault's board in, once; --check compares the two boards)
              standing.py (what this database is: the copy's mark and the scheduler's lock), backup.py (one dump, with its counts),
              restore.py (the statements on whole databases), management/commands/backup_db.py and pull_db.py (a dump in: a copy, or a takeover)
@@ -139,7 +139,7 @@ agent/       runner.py (CLI subprocess), tools.py (the functions), prompts.py,
 api/         django-ninja read-only API (health, trackers, the life board, alerts, focus + its SSE stream)
              dump.py (GET /api/dump: the whole database to a machine that holds the token; not part of the read-only API)
 dashboard/   Vite + React app with its own Dockerfile (node build → nginx) and nginx.conf;
-             src/views/ is the view registry (feed, globe, price), src/views/globe/ the MapLibre globe,
+             src/views/ is the view registry (feed, globe, price, journal), src/views/globe/ the MapLibre globe,
              src/views/life/ the Life screen (view campaign_map; /life is the wall: that screen alone),
              src/views/Page.tsx a page that was added, src/components/ (Frame.tsx, what every component has, and one file per type), src/chart.tsx the ECharts component every chart view shares, src/polled.ts the one way a screen reads the API;
              e2e/ the Playwright scenarios (playwright.config.ts)

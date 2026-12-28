@@ -53,17 +53,18 @@ export function Overview({ trackers, onOpen }: { trackers: Tracker[]; onOpen: (t
         {shown.map((tracker) => {
           const trend = trendOf(tracker);
           const shownLevel = levelOf(tracker, lens);
+          const judged = tracker.kind !== "journal";
           return (
             <button key={tracker.slug} className={`tile lvl-${shownLevel.rank}`} onClick={() => onOpen(tracker)}>
               <div className="tile-head">
                 <span>
-                  <span className="level">{shownLevel.level ?? "unjudged"}</span>
+                  <span className="level">{shownLevel.level ?? (judged ? "unjudged" : "")}</span>
                   {trend && <span className={`trend trend-${trend.word}`}> {arrowOf(trend.word)} {trend.change > 0 ? "+" : ""}{trend.change}</span>}
                 </span>
                 <span className="muted">{tracker.kind}</span>
               </div>
               <h2>{tracker.title}</h2>
-              <p className="reason">{tracker.latest_assessment?.reason ?? "No judgment yet."}</p>
+              {judged && <p className="reason">{tracker.latest_assessment?.reason ?? "No judgment yet."}</p>}
               <div className="muted small">
                 {tracker.observations} observations · last {formatWhen(tracker.latest_observation_at)}
               </div>
