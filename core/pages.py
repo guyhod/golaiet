@@ -29,7 +29,7 @@ def check_position(position) -> None:
 def drawn(component: Component) -> dict:
     """A component with everything the screen needs for it."""
     return {"slug": component.slug, "title": component.title, "type": component.type, "width": component.width,
-            "height": component.height, "config": component.config, **components.draw(component.type, component.config)}
+            "height": component.height, **components.draw(component)}
 
 
 def board() -> list[dict]:

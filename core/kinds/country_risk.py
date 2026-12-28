@@ -129,9 +129,11 @@ def country(iso3: str):
     return found
 
 
-def measures(subject: dict) -> dict[str, dict]:
-    """The numbers a component can draw."""
-    return {"score": {"from": "assessment", "field": "peace_score", "unit": ""}}
+# The number it offers.
+MEASURES = {"score": {"from": "assessment", "field": "peace_score"}}
+# What a query can name in a judgment: its own fields, and those of each lens (lenses.security.heat).
+STATE_FIELDS = {**{field: expected for field, (expected, _) in STATE_SCHEMA.items() if field != "lenses"},
+                **{f"lenses.{lens}.{field}": expected for lens in LENSES for field, (expected, _) in LENS_SCHEMA.items()}}
 
 
 def validate_subject(subject: dict) -> dict:

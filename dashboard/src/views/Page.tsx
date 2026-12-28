@@ -46,12 +46,12 @@ export function Page({ page, pointed, enlarged, onEnlarge, onOpen }: Props) {
 }
 
 function Body({ component, pointed, onOpen }: { component: Component; pointed: Record<string, unknown>; onOpen: (tracker: Opened) => void }) {
+  if (component.empty || component.error) return null;   // the frame says so
   const Drawn = TYPES[component.type];
   if (!Drawn) return <p className="muted small">This dashboard cannot draw a component of type {component.type}.</p>;
-  const trackers = (component.data as { trackers?: Opened[] } | null)?.trackers ?? [];
-  const open = (slug: string) => {
-    const tracker = trackers.find((candidate) => candidate.slug === slug);
-    if (tracker) onOpen(tracker);
+  const open = (slug: string | null) => {
+    const tracker = component.trackers.find((candidate) => candidate.slug === slug);
+    return tracker && (() => onOpen(tracker));
   };
   return <Drawn component={component} open={open} pointed={pointed} />;
 }

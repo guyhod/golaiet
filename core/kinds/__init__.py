@@ -4,7 +4,7 @@ A kind owns the shape of a tracker's subject, of its observations' payload and
 of its assessments' state; its ordered LEVELS (coolest first); the prompts that
 collect and judge for it; the rule that turns a new assessment into an alert
 (alert_for); the jobs a tracker of that kind gets, from its subject (jobs); and
-the numbers a component can draw from it, if it has any (measures). VIEW_PARAMS
+the numbers it offers, if it has any (MEASURES: where each is kept). VIEW_PARAMS
 names what a focus can point at inside the kind's view.
 Adding a kind is a code change; adding a tracker of an existing kind is rows."""
 import datetime
@@ -47,6 +47,15 @@ def get(name: str):
     if name not in NAMES:
         raise ValueError(f"unknown tracker kind {name!r}; known: {', '.join(NAMES)}")
     return import_module(f"core.kinds.{name}")
+
+
+def fields(name: str) -> dict[str, dict[str, type]]:
+    """What the JSON of a kind's rows holds, by its own schemas: subject, payload and state, each a field and its
+    type. A kind whose state is nested, or has no schema of this form, names the fields itself (STATE_FIELDS)."""
+    module = get(name)
+    plain = {holder: {field: expected for field, (expected, _) in getattr(module, f"{holder.upper()}_SCHEMA", {}).items()}
+             for holder in ("subject", "payload", "state")}
+    return {**plain, "state": getattr(module, "STATE_FIELDS", plain["state"])}
 
 
 def iso_day(value, label: str) -> datetime.date:

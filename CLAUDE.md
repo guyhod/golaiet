@@ -44,6 +44,10 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   and `dashboard/src/components/<type>.tsx`: the first checks and prepares, the
   second only draws, inside `Frame.tsx`. A component is a row and never code:
   nothing a row holds is run, and sizes come from closed lists.
+- **What is recorded reaches a component or `run_query` only through `core/query.py`**,
+  over the trackers the asker may know of. The agent never writes SQL; a field
+  a kind adds goes in its `STATE_FIELDS`, its `MEASURES` or its payload fields,
+  and the grammar has it.
 - **Heat and conflict kind definitions, and the trend step, live once**, in
   `core/kinds/country_risk.py`; the research prompt renders them and the
   globe's legend copies them. Change both together.
@@ -114,7 +118,7 @@ Three layers, and every push runs all three in GitHub Actions
 
 ```
 config/      settings, urls, wsgi
-core/        Tracker, Observation, Assessment, Alert, Page, Component, Focus, pages.py (the pages as the screen reads them), components/ (one module per component type, and tracked.py, what they share), kinds/ (one module per tracker kind: topic, country_risk, stock,
+core/        Tracker, Observation, Assessment, Alert, Page, Component, Focus, pages.py (the pages as the screen reads them), components/ (one module per component type, and series.py, what line and number share), query.py (the one query grammar: check, run, describe), source.py (a component's content: a query or written values), kinds/ (one module per tracker kind: topic, country_risk, stock,
              practice, campaign), life.py (the life board, built from the rows on every read),
              management/commands/import_life.py (the vault's board in, once; --check compares the two boards)
              standing.py (what this database is: the copy's mark and the scheduler's lock), backup.py (one dump, with its counts),

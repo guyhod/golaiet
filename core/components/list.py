@@ -1,31 +1,22 @@
-"""`list`: the newest observations of its trackers, the news and not the numbers."""
-from core.components import tracked
+"""`list`: texts one under the other, with their day, their source and what they are about."""
+from core.components import series
 
-DESCRIPTION = "the newest observations of its trackers, with their sources"
-CONFIG = {"trackers": f"1 to 20: {tracked.TRACKERS}", "limit": tracked.LIMIT}
-FOCUS = ("observation",)
-
-
-def validate(config: dict, known) -> dict:
-    return tracked.validate("list", config, known, fewest=1, most=20, options=("limit",))
+DESCRIPTION = "texts one under the other, each with its day, its source and whom it is about"
+NEEDS = {"text": "the text"}
+TAKES = {"at": "its day", "url": "where it comes from: an https address, shown as a link with the site's name", "name": "whom it is about"}
+CONFIG = {}
+FOCUS = ("observation", "tracker")
 
 
-def validate_focus(config: dict, params: dict) -> dict:
-    """One of the rows the list shows now: the screen marks it."""
-    if params["observation"] not in [item["id"] for item in draw(config)["news"]]:
-        raise ValueError(f"{params['observation']} is not among the rows this list shows now; focus on its tracker instead")
-    return params
+def validate(config: dict, columns: list[str]) -> dict:
+    return {}
 
 
-def _item(row) -> dict:
-    return {"id": row.pk, "slug": row.tracker.slug, "title": row.tracker.title, "observed_at": row.observed_at,
-            "source_url": row.source_url, "summary": row.summary}
+def _row(row: dict) -> dict:
+    cells = row["cells"]
+    return {"id": row["id"], "slug": row["tracker"].slug if row["tracker"] else None, "title": str(cells.get("name") or ""),
+            "at": series.moment(cells.get("at")), "url": str(cells.get("url") or ""), "text": str(cells["text"] or "")}
 
 
-def draw(config: dict) -> dict:
-    trackers = tracked.trackers_of(config)
-    return {"trackers": tracked.opened(trackers), "news": [_item(row) for row in tracked.news_rows(trackers)[:config["limit"]]]}
-
-
-def empty(data: dict) -> bool:
-    return not data["news"]
+def draw(config: dict, result: dict) -> dict:
+    return {"items": [_row(row) for row in result["rows"]]}
