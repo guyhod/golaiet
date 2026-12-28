@@ -88,7 +88,7 @@ docker compose exec scheduler python manage.py add_mcp_agent robot --about "The 
 It prints the token, once; the database keeps only a hash of it. The agent
 may then ask about anything tracked except the life trackers, and change
 nothing. `--speaks-for-admin` makes it the one agent the admin talks through,
-with full access; that is settled when it is made. The admin site (MCP agents) turns an agent off, and
+with full access; an agent that is here is given it in the admin site (MCP agents), which also turns an agent off, and
 `--new-token` replaces a token. The public name is in
 [docs/ops/HOST.md](docs/ops/HOST.md).
 

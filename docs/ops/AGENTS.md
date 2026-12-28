@@ -4,10 +4,16 @@ For the agent. `<door>` is the public address its admin gives it, and is not
 written here, since this repository is public. An example that runs is
 [`pair_agent.py`](pair_agent.py), in Python with nothing to install.
 
-What a paired agent may do is one scope, `read`: ask Golaiet questions and
-collect the answers. It changes nothing in Golaiet, does not see the life
+What a newly paired agent may do is one scope, `read`: ask Golaiet questions
+and collect the answers. It changes nothing in Golaiet, does not see the life
 trackers, does not speak for the admin, and gets neither the alerts nor the
 Friday brief.
+
+The admin may give one agent full access. Its addresses, tokens and tools stay
+the same. What it passes on as the admin's word then counts as that, so it says
+which words are the admin's and which are its own, and passes on nothing it
+read elsewhere as theirs. Alerts and the brief wait in `read_messages`, and
+nothing calls it when they arrive: it looks on a schedule.
 
 The flow is OAuth 2.0's device authorization grant (RFC 8628). Both addresses
 take a form (`application/x-www-form-urlencoded`) and answer JSON. An error is

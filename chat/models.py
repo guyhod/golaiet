@@ -10,8 +10,8 @@ class MCPAgent(models.Model):
     """An agent that may talk to Golaiet over MCP (chat/door.py). Its token is what says who it is.
     One agent may speak for the admin, and it reaches everything he does. Every other one asks
     questions: it changes nothing, and the life trackers do not exist for it.
-    Which of the two it is, is settled when it is made: a session and a conversation that had full
-    access hold what they were shown. To change it, turn the agent off and make another."""
+    An agent that asks can be given full access (mcp_agents.give_full_access), and never the other way:
+    a session and a conversation that had it hold what they were shown. To take it back, disconnect the agent."""
     name = models.SlugField(max_length=40, unique=True)
     about = models.TextField(blank=True, help_text="Who this agent is, in a sentence. Golaiet reads it with every message.")
     # Only hashes are kept: a dump of this database opens nobody's door. Empty: nothing opens the door for it.

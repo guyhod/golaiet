@@ -81,6 +81,17 @@ def disconnect(agent: MCPAgent) -> None:
     set_tokens(agent)
 
 
+def give_full_access(agent: MCPAgent) -> None:
+    """From now on it speaks for the admin. Raises ValueError with why not."""
+    if not agent.enabled:
+        raise ValueError(f"{agent} is turned off")
+    if MCPAgent.admins() not in (None, agent):
+        raise ValueError(f"{MCPAgent.admins()} already speaks for the admin: turn that off first")
+    MCPAgent.objects.filter(pk=agent.pk).update(speaks_for_admin=True)
+    # Its session was told that it only answers questions: the next message opens a new one.
+    Conversation.objects.filter(mcp_agent=agent).update(session_id="")
+
+
 def set_tokens(agent: MCPAgent, **tokens) -> None:
     """What opens the door for it from now on. What is not named is emptied,
     and a pairing that was approved for it and not collected yet no longer counts."""

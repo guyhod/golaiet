@@ -19,16 +19,24 @@ class MCPAgentForm(forms.ModelForm):
         return cleaned
 
 
+class KnownAgentField(forms.ModelChoiceField):
+    def label_from_instance(self, agent):
+        return f"{agent}, with FULL access: it speaks for you" if agent.speaks_for_admin else str(agent)
+
+
 class PairForm(forms.Form):
     """Who the agent behind a code is let in as."""
-    agent = forms.ModelChoiceField(MCPAgent.objects.filter(speaks_for_admin=False), required=False, empty_label="a new agent",
+    agent = KnownAgentField(MCPAgent.objects.all(), required=False, empty_label="a new agent",
                                    label="Let it in as", help_text="One that is already here goes on with its conversation, and what it held until now stops working.")
     name = forms.SlugField(max_length=40, required=False, help_text="Of a new agent: letters, digits, hyphens.")
     about = forms.CharField(required=False, help_text="Of a new agent: who it is, in a sentence. Golaiet reads it with every message.")
 
     def clean(self):
         cleaned = super().clean()
-        if not cleaned.get("agent") and "name" not in self.errors:
+        agent, already = cleaned.get("agent"), MCPAgent.admins()
+        if agent and agent.speaks_for_admin and already not in (None, agent):
+            self.add_error("agent", f"{already} already speaks for the admin: turn that off first.")
+        if not agent and "name" not in self.errors:
             if not cleaned.get("name"):
                 self.add_error("name", "A new agent needs a name.")
             elif MCPAgent.objects.filter(name=cleaned["name"]).exists():
@@ -40,8 +48,8 @@ class PairForm(forms.Form):
 class MCPAgentAdmin(admin.ModelAdmin):
     form = MCPAgentForm
     list_display = ("name", "enabled", "speaks_for_admin", "connection", "last_seen_at", "created_at")
-    actions = ["disconnect"]
-    readonly_fields = ("name", "speaks_for_admin", "connection", "last_seen_at", "created_at")   # the first two: settled by add_mcp_agent
+    actions = ["disconnect", "full_access"]
+    readonly_fields = ("name", "speaks_for_admin", "connection", "last_seen_at", "created_at")   # speaks_for_admin: given by the action below, never taken
 
     def has_add_permission(self, request):
         return False   # `manage.py add_mcp_agent` makes one: it prints the token, once. The other way is pair, below
@@ -65,6 +73,18 @@ class MCPAgentAdmin(admin.ModelAdmin):
         for agent in agents:
             mcp_agents.disconnect(agent)
         self.message_user(request, f"Disconnected: {', '.join(agent.name for agent in agents)}.")
+
+    @admin.action(description="Give full access: it speaks for you, and gets your alerts and the Friday brief", permissions=["change"])
+    def full_access(self, request, agents):
+        if len(agents) != 1:
+            self.message_user(request, "Choose one agent: one at most speaks for the admin.", messages.ERROR)
+            return
+        try:
+            mcp_agents.give_full_access(agents[0])
+        except ValueError as refusal:
+            self.message_user(request, f"Not given: {refusal}.", messages.ERROR)
+        else:
+            self.message_user(request, f"{agents[0]} speaks for you from now on. To take it back, disconnect it.")
 
     def get_urls(self):
         return [path("pair/", self.admin_site.admin_view(self.pair), name="chat_mcpagent_pair"), *super().get_urls()]
