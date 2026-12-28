@@ -75,8 +75,8 @@ def answer_to(token: str, text: str) -> str:
 
 def check_the_screen(token: str) -> None:
     """The admin asks his agent, the agent asks Golaiet to show it, and the dashboard's focus moves."""
-    assert answer_to(token, "Show screen board") == "The board is on screen."
-    assert Focus.current().view == "board"
+    assert answer_to(token, "Show screen stocks") == "The stocks is on screen."
+    assert Focus.current().view == "stocks"
     assert answer_to(token, "Show everything") == "Showing everything."
     assert Focus.current().view == "overview"
     print("mcp_agents: the agent that speaks for the admin moved the dashboard")

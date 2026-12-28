@@ -1,27 +1,32 @@
 import { useEffect, useState } from "react";
 import { watchFocus, formatWhen } from "./api";
-import type { Alert, Focus, Health, Tracker } from "./api";
+import type { Alert, Focus, Health, Page as PageRows, Tracker } from "./api";
 import { usePolled } from "./polled";
 import { Module } from "./Module";
 import { firstTime } from "./pushed";
-import { Board } from "./views/Board";
 import { Globe } from "./views/Globe";
 import { Life, type Pushed } from "./views/life/Life";
 import { News } from "./views/News";
 import { Overview } from "./views/Overview";
+import { Page, type Pointed } from "./views/Page";
 import { Stocks } from "./views/Stocks";
 import { viewFor } from "./views";
 
-/** The screen is the globe (the default), the board of widgets, the stocks, the news room, Guy's life or the
- *  list of tiles; the bar switches them. A country tracker opens on the globe and a practice or a campaign on the Life
+/** The bar has the fixed screens first (the globe, which is the default, the stocks, the news room, the admin's
+ *  life and the list of tiles) and after them the pages that were added in a conversation, which are rows: each
+ *  is drawn from its components. A country tracker opens on the globe and a practice or a campaign on the Life
  *  screen, their kinds' views; any other tracker opens in its own view as a module over the screen. A
- *  focus event from a conversation opens or closes either, and so does a click on a tile.
+ *  focus event from a conversation opens or closes either, or moves to a page and to one component on it,
+ *  and so does a click.
  *
  *  At /life the app is the wall: the Life screen alone, with no bar to leave it by. A focus pushed about
- *  a tracker of another kind is ignored there, so a question about a stock never takes the wall away. */
+ *  anything else is ignored there, so a question about a stock never takes the wall away. */
 export type Open = { slug: string; view: string; params: Record<string, unknown> } | null;
-type Screen = "globe" | "board" | "stocks" | "news" | "life" | "list";
-const SCREENS: [Screen, string][] = [["globe", "Globe"], ["board", "Board"], ["stocks", "Stocks"], ["news", "News"], ["life", "Life"], ["list", "List"]];
+type Screen = "globe" | "stocks" | "news" | "life" | "list";
+type Shown = { screen: Screen } | { page: string };
+const SCREENS: [Screen, string][] = [["globe", "Globe"], ["stocks", "Stocks"], ["news", "News"], ["life", "Life"], ["list", "List"]];
+// The pages fill as a conversation adds to them, so they are read more often than the other screens.
+const PAGES_REFRESH_MS = 15_000;
 const LIFE_VIEW = "campaign_map";
 const isScreen = (view: string): view is Screen => SCREENS.some(([choice]) => choice === view);
 const WALL = window.location.pathname.replace(/\/$/, "") === "/life";
@@ -36,27 +41,31 @@ export function App() {
   const trackers = polledTrackers.data ?? [];
   const alerts = polledAlerts.data ?? [];
   const refreshedAt = polledTrackers.at;
-  const error = polledHealth.error ?? polledTrackers.error ?? polledAlerts.error;
   const [focus, setFocus] = useState<Focus | null>(null);
+  // Read again at once on every focus: what a conversation has just added is what it then points at.
+  const polledPages = usePolled<PageRows[]>(WALL ? null : "/api/pages", PAGES_REFRESH_MS, focus?.set_at);
+  const pages = polledPages.data ?? [];
+  const error = polledHealth.error ?? polledTrackers.error ?? polledAlerts.error ?? polledPages.error;
   const [open, setOpen] = useState<Open>(null);
-  const [screen, setScreen] = useState<Screen>(WALL ? "life" : "globe");
+  const [shown, setShown] = useState<Shown>({ screen: WALL ? "life" : "globe" });
   const [picked, setPicked] = useState<string | null>(null);
   const [inCountry, setInCountry] = useState<Record<string, unknown>>({});   // what a focus points at in the country's record
-  const [widget, setWidget] = useState<string | null>(null);
+  const [pointed, setPointed] = useState<Pointed | null>(null);   // the component a focus points at, on its page
+  const [enlarged, setEnlarged] = useState<string | null>(null);
   const [pushedLife, setPushedLife] = useState<Pushed | null>(null);
 
   const show = (slug: string | null, view: string, params: Record<string, unknown>) => {
     if (WALL) {
       return;
     } else if (slug && view === "globe") {
-      setScreen("globe");
+      setShown({ screen: "globe" });
       setPicked(slug);
       setInCountry(params);
       setOpen(null);
-      setWidget(null);
+      setEnlarged(null);
     } else {
       setOpen(slug ? { slug, view, params } : null);
-      setWidget(null);
+      setEnlarged(null);
       if (!slug) setPicked(null);
     }
   };
@@ -68,15 +77,16 @@ export function App() {
         if (pushed.tracker && pushed.view === LIFE_VIEW) {
           // The stream repeats the current focus on every connect; a drawer is opened for it once.
           if (!firstTime(pushed.set_at)) return;
-          setScreen("life");
+          setShown({ screen: "life" });
           setPushedLife({ slug: pushed.tracker, params: pushed.view_params, at: pushed.set_at });
           setOpen(null);
-        } else if (!pushed.tracker && isScreen(pushed.view)) {
+        } else if (!pushed.tracker && (pushed.page || isScreen(pushed.view))) {
           if (WALL || !firstTime(pushed.set_at)) return;
-          setScreen(pushed.view);
+          setShown(pushed.page ? { page: pushed.page } : { screen: pushed.view as Screen });
           setPushedLife(null);
           setOpen(null);
-          setWidget(typeof pushed.view_params.widget === "string" ? pushed.view_params.widget : null);
+          setPointed(pushed.component ? { component: pushed.component, params: pushed.view_params, at: pushed.set_at } : null);
+          setEnlarged(pushed.component && pushed.view_params.enlarge === true ? pushed.component : null);
         } else {
           show(pushed.tracker, pushed.view, pushed.view_params);
         }
@@ -88,6 +98,14 @@ export function App() {
     (alert) => Date.now() - new Date(alert.created_at).getTime() < ALERT_BANNER_HOURS * 3600_000,
   );
   const view = open ? viewFor(open.view) : null;
+  const screen = "screen" in shown ? shown.screen : null;
+  const page = "page" in shown ? pages.find((candidate) => candidate.slug === shown.page) : null;
+  const go = (to: Shown) => {
+    setShown(to);
+    setPushedLife(null);
+    setPointed(null);
+    setEnlarged(null);
+  };
 
   const banners = (
     <>
@@ -116,8 +134,13 @@ export function App() {
         </button>
         <nav className="tabs" role="tablist" aria-label="screen">
           {SCREENS.map(([choice, word]) => (
-            <button key={choice} role="tab" aria-selected={screen === choice} className={screen === choice ? "on" : ""} onClick={() => { setScreen(choice); setPushedLife(null); }}>
+            <button key={choice} role="tab" aria-selected={screen === choice} className={screen === choice ? "on" : ""} onClick={() => go({ screen: choice })}>
               {word}
+            </button>
+          ))}
+          {pages.map((each) => (
+            <button key={each.slug} role="tab" aria-selected={page === each} className={page === each ? "on" : ""} dir="auto" onClick={() => go({ page: each.slug })}>
+              {each.title}
             </button>
           ))}
         </nav>
@@ -126,7 +149,7 @@ export function App() {
           {refreshedAt ? ` · screen ${formatWhen(refreshedAt.toISOString())}` : ""}
         </span>
         <a className="admin-link muted" href="/admin/">Admin</a>
-        {focus?.note && (open || widget) && <span className="note">{focus.note}</span>}
+        {focus?.note && (open || pointed || enlarged) && <span className="note">{focus.note}</span>}
       </header>
 
       {banners}
@@ -138,17 +161,19 @@ export function App() {
 
       {screen === "globe" ? (
         <main className="full"><Globe shown={picked} params={inCountry} onShow={(slug) => { setPicked(slug); setInCountry({}); }} /></main>
-      ) : screen === "board" ? (
-        <main><Board key={focus?.set_at} shown={widget} onShow={setWidget} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
       ) : screen === "stocks" ? (
         <main><Stocks trackers={trackers} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
       ) : screen === "news" ? (
         <main><News trackers={trackers} /></main>
       ) : screen === "life" ? (
         <Life wall={false} pushed={pushedLife} />
-      ) : (
+      ) : screen === "list" ? (
         // Life trackers have their own screen; as tiles they would bury the list under stations.
         <main><Overview trackers={trackers.filter((tracker) => tracker.view !== LIFE_VIEW)} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
+      ) : page ? (
+        <main><Page page={page} pointed={pointed} enlarged={enlarged} onEnlarge={setEnlarged} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
+      ) : (
+        <p className="empty">{polledPages.data ? "This page is no longer on the dashboard." : "Loading the page…"}</p>
       )}
 
       {open && view && (

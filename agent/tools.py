@@ -1,4 +1,4 @@
-"""The nineteen functions the agent may call. Registered as MCP
+"""The twenty-four functions the agent may call. Registered as MCP
 tools by `manage.py mcp_tools`; name, docstring and type hints become the tool
 name, description and schema the model sees. Each call is one short unit of
 ORM work; provenance (which run, which message) comes from the environment the
@@ -18,11 +18,14 @@ from django.utils import timezone
 
 from chat import mcp_agents
 from chat.models import Message, MCPAgent
-from core import kinds, life, widgets
+from core import components, kinds, life, pages
 from core.kinds import practice
-from core.models import Alert, Assessment, Focus, Observation, Tracker, Widget
+from core.models import Alert, Assessment, Component, Focus, Observation, Page, Tracker
 from scheduler import crontab
 from scheduler.models import Job, JobRun
+
+
+PAGE_TITLE_LENGTH, COMPONENT_TITLE_LENGTH = 60, 120
 
 
 def _run_id() -> int | None:
@@ -89,8 +92,7 @@ def _alert_dict(alert: Alert) -> dict:
 
 
 def _focus_dict(focus: Focus) -> dict:
-    return {"tracker": focus.tracker.slug if focus.tracker else None, "view": focus.view,
-            "view_params": focus.view_params, "note": focus.note, "set_at": _local(focus.set_at)}
+    return {**pages.focused(focus), "set_at": _local(focus.set_at)}
 
 
 def _observation_dict(observation: Observation) -> dict:
@@ -402,129 +404,192 @@ def _view_params(tracker: Tracker, params: dict) -> dict:
     return params
 
 
-def set_focus(slug: str | None = None, view_params: dict | None = None, note: str = "", widget: str | None = None,
-              screen: str | None = None) -> dict:
+def set_focus(slug: str | None = None, view_params: dict | None = None, note: str = "", component: str | None = None,
+              page: str | None = None, screen: str | None = None, enlarge: bool = False) -> dict:
     """Move the dashboard; every open one changes at once. Name the most exact thing the question is about, one of:
     slug: this tracker in its own view, and in view_params the thing inside it: {"observation": id} one finding of a
     topic, a stock or a country, {"lens": name} one lens of a country (security, antisemitism...), {"station": id}
     one station of a campaign.
-    widget: this widget of the board, enlarged.
-    screen: a whole screen: board (the widgets), stocks, news, life, globe or list.
-    None of them: back to the overview. note: one short line shown on screen with it, e.g. what Guy asked."""
-    if sum(map(bool, (slug, widget, screen))) > 1:
-        raise ValueError("slug, widget and screen are three different things to show: give one")
-    if view_params and not slug:
-        raise ValueError("view_params point inside a tracker's view: give its slug")
+    component: this component of a page: the screen goes to its page, scrolls to it and marks it; enlarge true opens
+    it large over the page. In view_params the thing inside it, as list_component_types says its type takes.
+    page: this page of the dashboard, as list_pages names it.
+    screen: one of the fixed screens: stocks, news, life, globe or list.
+    None of them: back to the overview. note: one short line shown on screen with it, e.g. what the admin asked."""
+    if sum(map(bool, (slug, component, page, screen))) > 1:
+        raise ValueError("slug, component, page and screen are four different things to show: give one")
+    if view_params and not (slug or component):
+        raise ValueError("view_params point inside a tracker's view or inside a component: give its slug, or the component")
+    if enlarge and not component:
+        raise ValueError("enlarge opens one component large: name the component")
     if screen and screen not in Focus.SCREENS:
-        raise ValueError(f"screen must be one of {', '.join(Focus.SCREENS)}")
-    tracker = _trackers().get(slug=slug) if slug else None
+        raise ValueError(f"screen must be one of {', '.join(Focus.SCREENS)}; a page that was added is shown with page")
     focus = Focus.current()
-    focus.tracker = tracker
-    if tracker:
-        focus.view, focus.view_params = tracker.view, _view_params(tracker, view_params or {})
-    elif widget:
-        focus.view, focus.view_params = Focus.BOARD, {"widget": _widget(widget).slug}
+    focus.tracker = _trackers().get(slug=slug) if slug else None
+    focus.component = _component(component) if component else None
+    focus.page = _page(page) if page else None
+    if focus.tracker:
+        focus.view, focus.view_params = focus.tracker.view, _view_params(focus.tracker, view_params or {})
+    elif focus.component:
+        inside = components.validate_focus(focus.component.type, focus.component.config, view_params or {})
+        focus.view, focus.view_params = Focus.PAGE, {**inside, **({"enlarge": True} if enlarge else {})}
     else:
-        focus.view, focus.view_params = screen or Focus.OVERVIEW, {}
+        focus.view, focus.view_params = Focus.PAGE if focus.page else screen or Focus.OVERVIEW, {}
     focus.note = note.strip()
     focus.set_by_message_id = _message_id()
     focus.save()
     return _focus_dict(focus)
 
 
-def _widget_dict(widget: Widget) -> dict:
-    return {"slug": widget.slug, "title": widget.title, "kind": widget.kind, "position": widget.position, "wide": widget.wide,
-            "trackers": [tracker.slug for tracker in widget.trackers.all()], **widget.options,
-            "has_data": widgets.has_data(widgets.draw(widget))}
+def _page(slug: str) -> Page:
+    page = Page.objects.filter(slug=slug).first()
+    if page is None:
+        raise ValueError(f"no page is named {slug!r}; list_pages has the names")
+    return page
 
 
-def _named_trackers(slugs: list[str]) -> list[Tracker]:
-    found = {tracker.slug: tracker for tracker in _trackers().filter(slug__in=slugs)}
-    missing = [slug for slug in slugs if slug not in found]
-    if missing:
-        raise ValueError(f"no tracker is named {', '.join(missing)}; list_trackers has the names")
-    return list(found.values())
+def _component(slug: str) -> Component:
+    component = Component.objects.select_related("page").filter(slug=slug).first()
+    if component is None:
+        raise ValueError(f"no component is named {slug!r}; list_components has the names")
+    return component
 
 
-def list_widgets() -> list[dict]:
-    """The widgets on the dashboard's board, in their order. has_data false: nothing is recorded yet for it to draw."""
-    return [_widget_dict(widget) for widget in Widget.objects.all()]
-
-
-def add_widget(slug: str, title: str, kind: str, trackers: list[str], measure: str | None = None, days: int | None = None,
-               limit: int | None = None, wide: bool = False, position: int | None = None) -> dict:
-    """Put a widget on the dashboard's board. It draws what trackers record and holds nothing itself, so what it is
-    to show must be tracked first (create_tracker). slug: short, lowercase, hyphens. title: the words above it.
-    kind: number (one tracker's latest value, large, with its change), line (a value over time, up to 6 trackers),
-    bars (the latest value of 2 to 12 trackers side by side), levels (the level each tracker was last judged at) or
-    list (the newest observations). trackers: slugs; not the life trackers, which have their own screen.
-    measure, for number, line and bars: price (a stock), score (a country's peace score, a topic's score) or
-    reading (a topic whose subject has a reading); left out, the first that the trackers share.
-    days, for number and line: how far back (30). limit, for list: how many rows (6). wide: two columns.
-    position: 1 is first; left out, last. In the result has_data false means that nothing is recorded yet and the
-    widget fills with the tracker's next run; say so in the reply."""
-    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug) or len(slug) > 50:
+def _new_slug(slug: str, model, what: str) -> str:
+    if not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug) or len(slug) > 50:
         raise ValueError("slug must be lowercase letters, digits and hyphens, 50 at most")
-    if Widget.objects.filter(slug=slug).exists():
-        raise ValueError(f"widget {slug!r} already exists; use update_widget")
-    title = _widget_title(title)
-    drawn = _named_trackers(trackers)
-    options = widgets.validate(kind, drawn, {"measure": measure, "days": days, "limit": limit})
-    with transaction.atomic():
-        widget = Widget.objects.create(slug=slug, title=title, kind=kind, options=options, wide=wide, created_by_message_id=_message_id())
-        widget.trackers.set(drawn)
-        widgets.place(widget, position)
-    return _widget_dict(widget)
+    if model.objects.filter(slug=slug).exists():
+        raise ValueError(f"{what} {slug!r} already exists; use update_{what}")
+    return slug
 
 
-def _widget_title(title: str) -> str:
+def _title(title: str, longest: int) -> str:
     title = title.strip()
-    if not title or len(title) > 120:
-        raise ValueError("title must have 1 to 120 characters")
+    if not title or len(title) > longest:
+        raise ValueError(f"title must have 1 to {longest} characters")
     return title
 
 
-def update_widget(slug: str, title: str | None = None, kind: str | None = None, trackers: list[str] | None = None,
-                  measure: str | None = None, days: int | None = None, limit: int | None = None, wide: bool | None = None,
-                  position: int | None = None) -> dict:
-    """Change a widget on the board; the fields are add_widget's, and the omitted ones are untouched. trackers replaces
-    the whole list. A new kind keeps the options that it takes too and drops the rest."""
-    widget = _widget(slug)
-    drawn = list(widget.trackers.all()) if trackers is None else _named_trackers(trackers)
-    if title is not None:
-        widget.title = _widget_title(title)
-    if any(value is not None for value in (kind, trackers, measure, days, limit)):
-        kept = {name: value for name, value in widget.options.items() if name in widgets.OPTIONS.get(kind or widget.kind, ())}
-        if trackers is not None:
-            shared = [set(widgets.measures(tracker)) for tracker in drawn]
-            if not all(kept.get("measure") in names for names in shared):
-                kept.pop("measure", None)   # the new trackers do not all offer the old number
-        given = {name: value for name, value in {"measure": measure, "days": days, "limit": limit}.items() if value is not None}
-        widget.options = widgets.validate(kind or widget.kind, drawn, {**kept, **given})
-        widget.kind = kind or widget.kind
-    if wide is not None:
-        widget.wide = wide
+def _page_dict(page: Page) -> dict:
+    return {"slug": page.slug, "title": page.title, "position": page.position,
+            "components": list(page.components.values_list("slug", flat=True))}
+
+
+def _component_dict(component: Component) -> dict:
+    drawn = components.draw(component.type, component.config)
+    return {"slug": component.slug, "page": component.page.slug, "type": component.type, "title": component.title,
+            "position": component.position, "width": component.width, "height": component.height,
+            "config": component.config, "has_data": not drawn["empty"] and not drawn["error"]}
+
+
+def list_pages() -> list[dict]:
+    """The pages the dashboard has after its fixed screens, in the bar's order, each with the names of its components."""
+    return [_page_dict(page) for page in Page.objects.prefetch_related("components")]
+
+
+def add_page(slug: str, title: str, position: int | None = None) -> dict:
+    """Open a new page on the dashboard: a tab in the bar, after the fixed screens, empty until components are put
+    on it. slug: short, lowercase, hyphens. title: the word on the tab, in the admin's language. position: among
+    the added pages, 1 is first; left out, last."""
+    pages.check_position(position)
+    page = Page(slug=_new_slug(slug, Page, "page"), title=_title(title, PAGE_TITLE_LENGTH), created_by_message_id=_message_id())
     with transaction.atomic():
-        widget.save()
-        widget.trackers.set(drawn)
-        if position is not None:
-            widgets.place(widget, position)
-    return _widget_dict(widget)
+        page.save()
+        pages.place(page, position)
+    return _page_dict(page)
 
 
-def remove_widget(slug: str) -> dict:
-    """Take a widget off the board. Its trackers and everything they recorded stay."""
-    widget = _widget(slug)
-    removed = _widget_dict(widget)
-    widget.delete()
+def update_page(slug: str, title: str | None = None, position: int | None = None) -> dict:
+    """Rename a page or move it in the bar; an omitted field is untouched."""
+    page = _page(slug)
+    pages.check_position(position)
+    if title is not None:
+        page.title = _title(title, PAGE_TITLE_LENGTH)
+        page.save(update_fields=["title"])
+    if position is not None:
+        pages.place(page, position)
+    return _page_dict(page)
+
+
+def remove_page(slug: str, with_components: bool = False) -> dict:
+    """Take a page off the dashboard. A page that holds components is refused: move them to another page first
+    (update_component), or say with_components true when the admin wants them gone with it. Trackers and
+    everything they recorded stay."""
+    page = _page(slug)
+    removed = _page_dict(page)
+    if removed["components"] and not with_components:
+        raise ValueError(f"page {slug!r} holds {len(removed['components'])} components ({', '.join(removed['components'])}): move them "
+                         "with update_component, or call again with with_components true to remove them with the page")
+    page.delete()
     return {"removed": removed}
 
 
-def _widget(slug: str) -> Widget:
-    widget = Widget.objects.filter(slug=slug).first()
-    if widget is None:
-        raise ValueError(f"no widget is named {slug!r}; list_widgets has the names")
-    return widget
+def list_component_types() -> list[dict]:
+    """What a component can be. For each type: what it draws, the config it takes (each key with what it means) and
+    what a focus can point at inside it. Read this before add_component or update_component."""
+    return components.describe()
+
+
+def list_components(page: str | None = None) -> list[dict]:
+    """The components on the dashboard's pages, or on one page, in their order. has_data false: nothing is recorded
+    yet for it to draw."""
+    found = Component.objects.select_related("page").order_by("page__position", "page__pk", "position", "pk")
+    return [_component_dict(component) for component in (found.filter(page=_page(page)) if page else found)]
+
+
+def add_component(slug: str, page: str, type: str, title: str, config: dict | None = None, width: int = 1,
+                  height: str = "auto", position: int | None = None) -> dict:
+    """Put a component on a page. slug: its name across the whole dashboard: short, lowercase, hyphens. page: a
+    page's slug (add_page opens one). type and config: as list_component_types describes them. title: the words above
+    it. width: columns out of four, 1 to 4; a phone gives every component the whole width. height: auto (as tall
+    as what it shows), small, medium, large or full (the whole screen). position: on its page, 1 is first; left out,
+    last. In the result has_data false means that nothing is recorded yet and the component fills with the
+    tracker's next run; say so in the reply."""
+    pages.check_position(position)
+    components.validate_size(width, height)
+    component = Component(slug=_new_slug(slug, Component, "component"), page=_page(page), type=type, width=width, height=height,
+                          title=_title(title, COMPONENT_TITLE_LENGTH), config=components.validate(type, config or {}, _trackers()),
+                          created_by_message_id=_message_id())
+    with transaction.atomic():
+        component.save()
+        pages.place(component, position)
+    return _component_dict(component)
+
+
+def update_component(slug: str, page: str | None = None, type: str | None = None, title: str | None = None,
+                     config: dict | None = None, width: int | None = None, height: str | None = None,
+                     position: int | None = None) -> dict:
+    """Change a component; the fields are add_component's, and an omitted one is untouched. page moves it to another
+    page, to the end unless position is given. config holds only the keys that change, and null puts a key back to
+    its default. A new type keeps the config keys that it takes too and drops the rest."""
+    component = _component(slug)
+    pages.check_position(position)
+    components.validate_size(component.width if width is None else width, component.height if height is None else height)
+    moved = page is not None and page != component.page.slug
+    if moved:
+        component.page = _page(page)
+    if title is not None:
+        component.title = _title(title, COMPONENT_TITLE_LENGTH)
+    if type is not None or config is not None:
+        if config is not None and not isinstance(config, dict):
+            raise ValueError("config must be an object")
+        kept = {name: value for name, value in component.config.items() if name in components.get(type or component.type).CONFIG}
+        component.config = components.validate(type or component.type, {**kept, **(config or {})}, _trackers())
+        component.type = type or component.type
+    component.width = component.width if width is None else width
+    component.height = component.height if height is None else height
+    with transaction.atomic():
+        component.save()
+        if moved or position is not None:
+            pages.place(component, position)
+    return _component_dict(component)
+
+
+def remove_component(slug: str) -> dict:
+    """Take a component off its page. Its trackers and everything they recorded stay."""
+    component = _component(slug)
+    removed = _component_dict(component)
+    component.delete()
+    return {"removed": removed}
 
 
 def add_note(slug: str, text: str) -> dict:
@@ -665,5 +730,6 @@ def delete_reminder(slug: str) -> dict:
 
 
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
-       record_assessment, raise_alert, set_focus, list_widgets, add_widget, update_widget, remove_widget, add_note,
+       record_assessment, raise_alert, set_focus, list_pages, add_page, update_page, remove_page, list_component_types,
+       list_components, add_component, update_component, remove_component, add_note,
        message_agent, create_reminder, list_reminders, update_reminder, delete_reminder)

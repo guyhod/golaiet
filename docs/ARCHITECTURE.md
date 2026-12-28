@@ -118,21 +118,37 @@ address · status (pending, approved, denied) · agent FK (who it was approved
 as) · interval_sec, polled_at (how often it may ask) · expires_at. Gone once
 the agent has its token.
 
-### widget
-One panel of the board. slug · title · kind (number, line, bars, levels, list) ·
-trackers (M2M) · options JSON (measure, days, limit, as the kind takes them) ·
-wide · position · created_by_message FK. It holds no figure: `core/widgets.py`
-says what each kind takes and reads what it draws from the trackers' rows. The
-numbers a tracker offers are its kind's (`measures`): a stock's price, a
+### page
+One tab of the dashboard, after the fixed screens. slug · title · position ·
+created_by_message FK. What it shows is its components.
+
+### component
+One thing on a page. slug (one name across the whole dashboard, so that a
+focus can point at any of them) · page FK · type · title · config JSON ·
+source JSON (empty for now) · width (1 to 4 columns) · height (auto, small, medium, large, full) ·
+position · created_by_message FK · created_at · updated_at.
+
+A **type** is code and a component is a row. A type is two files of one name:
+`core/components/<type>.py` says what it draws, which config it takes and what
+a focus can point at inside it, checks a config and prepares what the screen
+draws; `dashboard/src/components/<type>.tsx` only draws, inside the one frame
+that all share (`Frame.tsx`: title, size, the empty and the failed state, the
+mark and the scroll of a focus). Tests fail when the two lists differ. The
+types now are number, line, bars, levels and list. They hold no figure:
+what they show is read from the rows of the trackers that their config names.
+The numbers a tracker offers are its kind's (`measures`): a stock's price, a
 country's peace score, a topic's score, and a topic's **reading**, one number
 named in its subject that every collect run reads again, usually off the same
 page. Life trackers have their own screen and are refused.
 
 ### focus  (singleton)
-tracker FK (nullable) · view · view_params JSON · set_at · set_by_message
-FK · note. Null tracker means the overview, a whole screen (view is its name),
-or one widget (view `board`, view_params `{"widget": slug}`). With a tracker,
-view_params points inside its view, at what the kind's `VIEW_PARAMS` allows.
+tracker FK, component FK, page FK (one of them at most) · view · view_params
+JSON · set_at · set_by_message FK · note. With a tracker, view_params points
+inside its view, at what the kind's `VIEW_PARAMS` allows; with a component,
+at what its type's `FOCUS` allows, and `{"enlarge": true}` opens it large.
+With none of the three, the overview or a fixed screen (view is its name).
+The page of a component is read when the focus is, so one that was moved is
+still found.
 
 ## 4. Flows
 
@@ -205,8 +221,10 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `record_observation(slug, observed_at, source_url, summary, payload)` | validated by kind; duplicate URL is a no-op |
 | `record_assessment(slug, state, reason, evidence_ids)` | append-only; applies the kind's alert rule and, where the kind has one, its evidence rule (a campaign change cites an observation of what Guy said) |
 | `raise_alert(slug, level, text)` | for judgment-based alerts outside the level rule; returns the open alert at the same level |
-| `set_focus(slug?, view_params?, note?, widget?, screen?)` | a tracker (and one observation, lens or station in it), a widget enlarged, or a screen; nothing clears to the overview. What does not exist is refused |
-| `list_widgets()`, `add_widget(…)`, `update_widget(slug, …)`, `remove_widget(slug)` | the board; removing a widget leaves its trackers as they are |
+| `set_focus(slug?, view_params?, note?, component?, page?, screen?, enlarge?)` | a tracker (and one observation, lens or station in it), a component on its page (and what is inside it, or enlarged), a page, or a fixed screen; nothing clears to the overview. What does not exist is refused |
+| `list_pages()`, `add_page(…)`, `update_page(slug, …)`, `remove_page(slug, with_components?)` | the tabs that were added; a page that holds components is removed only when that is said |
+| `list_component_types()` | for each type: what it draws, the config it takes, what a focus points at inside it |
+| `list_components(page?)`, `add_component(…)`, `update_component(slug, …)`, `remove_component(slug)` | the components; an update changes only what is sent, and removing one leaves its trackers as they are |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
 | `create_reminder(slug, text, at?, repeat?)` | a text sent to the admin at one time, or repeating by a crontab; `list_reminders()`, `update_reminder(…)` and `delete_reminder(slug)` beside it |
 | `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations |
@@ -260,7 +278,7 @@ goes through the Django ORM, in whichever process it happens.
 
 The MCP server is not a wrapper around Django. It **is** a Django process,
 the same code and settings as `web` and `scheduler`, whose only job is to
-expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, nineteen with the widgets) to the CLI over a pipe.
+expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components) to the CLI over a pipe.
 
 ```
 Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [ORM → Postgres]
@@ -396,7 +414,7 @@ that, and the scheduler bounds parallelism anyway.
 - Overview (no focus): tiles of all active trackers by latest level, hottest first (`level_rank` from the API, so the app knows no kind's levels). Click a tile: local drill-down into its view. Life trackers (`practice`, `campaign`) are left out of it: they have their own screen.
 - Life: `campaign_map` is a screen, not a module. It draws `GET /api/life` in one read (pulse row, burning, focus, the week ahead, the map, next actions, what passed); a click opens a drawer whose History is the tracker's observations from `GET /api/trackers/{slug}`. At `/life` the app is the wall: that screen alone, no bar, the stale banner kept; a focus pushed about another kind is ignored there, and a drawer a push opened closes by itself.
 - Focus event (`/api/focus/stream`, one event per change, reconnects by itself): switch to the tracker's view with the pushed parameters, or back to the overview. Data refreshes once a minute; focus is immediate.
-- Board (`GET /api/widgets`): the widgets in their order, read every 15 s and at once after a focus. A title enlarges its widget, and so does a focus; a tracker's name opens the tracker.
+- Pages (`GET /api/pages`): the bar has the fixed screens and after them the pages, each with its components ready to draw, read every 15 s and at once after a focus. A component's title opens it large; a tracker's name in it opens the tracker. A focus goes to the component's page, scrolls to it and marks it. The screen lays components out by itself from their order and size: four columns, two under 80rem, one under 45rem. A component that cannot be drawn says so in its own frame and leaves the page standing.
 - Geometry ships with the app; no network at render time (conflict map rule, keeps a static export possible).
 
 ## 8. Deployment

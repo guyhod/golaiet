@@ -4,8 +4,9 @@ A Tracker is data, not code: asking Golaiet to track something creates a row
 and schedules jobs. Only a new *kind* (payload shape, view, levels) is a code
 change (core/kinds). Observations are facts with a source and a date, never
 edited. Assessments are judgments about them, append-only. An Alert is an
-assessment pushed to Guy. Focus is the one row that says what the dashboard
-shows."""
+assessment pushed to Guy. A Page is a tab of the dashboard and a Component one
+thing on it, both rows the agent writes. Focus is the one row that says what
+the dashboard shows."""
 from django.db import models
 
 from . import kinds
@@ -142,50 +143,65 @@ class Alert(models.Model):
         return f"{self.tracker.slug} {self.level}: {self.text[:60]}"
 
 
-class Widget(models.Model):
-    """One panel of the dashboard's board: a form, and the trackers it draws. It
-    holds no figure: core.widgets reads what it shows from the trackers' rows
-    each time, and says which forms take which trackers and options. The admin
-    asks for one in a conversation, as he asks for a tracker."""
-
-    class Kind(models.TextChoices):
-        NUMBER = "number"    # one tracker's latest value, large, with its change
-        LINE = "line"        # a value over time, a line for each tracker
-        BARS = "bars"        # the latest value of several trackers side by side
-        LEVELS = "levels"    # the level each tracker was last judged at
-        LIST = "list"        # the newest observations
+class Page(models.Model):
+    """One tab of the dashboard, after the fixed screens: a title and a place in the bar. What it shows is
+    its components. The admin asks for one in a conversation, as he asks for a tracker."""
 
     slug = models.SlugField(unique=True)
-    title = models.CharField(max_length=120)
-    kind = models.CharField(max_length=10, choices=Kind.choices)
-    trackers = models.ManyToManyField(Tracker, related_name="widgets")
-    options = models.JSONField(default=dict, blank=True, help_text="Which number (measure), how many days, how many rows (limit), as the kind takes them.")
-    wide = models.BooleanField(default=False, help_text="Two columns instead of one.")
-    position = models.PositiveIntegerField(default=0, help_text="Place on the board, 1 first.")
+    title = models.CharField(max_length=60)
+    position = models.PositiveIntegerField(default=0, help_text="Place in the bar, 1 first.")
     created_by_message = models.ForeignKey("chat.Message", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
-                                           help_text="The message that asked for this widget.")
+                                           help_text="The message that asked for this page.")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["position", "pk"]
 
     def __str__(self):
-        return f"{self.kind}/{self.slug}"
+        return self.slug
+
+
+class Component(models.Model):
+    """One thing on a page: a type, which is code (core/components, one module for each), and how this one
+    is configured, which is this row. Every component has a name of its own across the whole dashboard, so
+    that a focus can point at any of them, and a place and a size on its page."""
+
+    slug = models.SlugField(unique=True)
+    page = models.ForeignKey(Page, on_delete=models.CASCADE, related_name="components")
+    type = models.CharField(max_length=30, help_text="A module under core/components: what this component can draw.")
+    title = models.CharField(max_length=120)
+    config = models.JSONField(default=dict, blank=True, help_text="How it looks and what it draws, as its type takes it.")
+    source = models.JSONField(default=dict, blank=True, help_text="Where its content comes from.")
+    width = models.PositiveSmallIntegerField(default=1, help_text="Columns out of four; a narrow screen gives every component the whole width.")
+    height = models.CharField(max_length=10, default="auto", help_text="auto (as tall as what it shows), small, medium, large or full.")
+    position = models.PositiveIntegerField(default=0, help_text="Place on its page, 1 first.")
+    created_by_message = models.ForeignKey("chat.Message", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                           help_text="The message that asked for this component.")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["position", "pk"]
+
+    def __str__(self):
+        return f"{self.type}/{self.slug}"
 
 
 class Focus(models.Model):
-    """What the dashboard shows right now: one row. A null tracker is the
-    overview of every tracker, or one of the screens, or one widget (view board,
-    view_params {"widget": slug}); otherwise the tracker's own view. Written by
-    set_focus from a conversation, read by GET /api/focus and its stream."""
+    """What the dashboard shows right now: one row. With a tracker, the tracker's own view. With a
+    component, that component on its page, and with a page, the page; view_params then point inside the
+    component, and `enlarge` opens it large. With none of them the overview of every tracker, or one of the
+    fixed screens. Written by set_focus from a conversation, read by GET /api/focus and its stream."""
 
     SINGLETON_PK = 1
     OVERVIEW = "overview"
-    BOARD = "board"
-    # The screens a focus can name without a tracker: the dashboard's tabs (App.tsx), change both together.
-    SCREENS = ("globe", BOARD, "stocks", "news", "life", "list")
+    PAGE = "page"
+    # The fixed screens a focus can name: the dashboard's first tabs (App.tsx), change both together.
+    SCREENS = ("globe", "stocks", "news", "life", "list")
 
     tracker = models.ForeignKey(Tracker, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    component = models.ForeignKey(Component, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    page = models.ForeignKey(Page, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     view = models.CharField(max_length=30, default=OVERVIEW)
     view_params = models.JSONField(default=dict, blank=True)
     set_at = models.DateTimeField(auto_now=True)

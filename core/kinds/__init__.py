@@ -4,7 +4,7 @@ A kind owns the shape of a tracker's subject, of its observations' payload and
 of its assessments' state; its ordered LEVELS (coolest first); the prompts that
 collect and judge for it; the rule that turns a new assessment into an alert
 (alert_for); the jobs a tracker of that kind gets, from its subject (jobs); and
-the numbers a widget can draw from it, if it has any (measures). VIEW_PARAMS
+the numbers a component can draw from it, if it has any (measures). VIEW_PARAMS
 names what a focus can point at inside the kind's view.
 Adding a kind is a code change; adding a tracker of an existing kind is rows."""
 import datetime

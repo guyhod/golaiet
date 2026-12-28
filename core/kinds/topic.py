@@ -48,7 +48,7 @@ MAX_NEW_OBSERVATIONS_PER_RUN = 10
 
 
 def measures(subject: dict) -> dict[str, dict]:
-    """The numbers a widget can draw. A figure that news happens to carry is not one: each is of something else."""
+    """The numbers a component can draw. A figure that news happens to carry is not one: each is of something else."""
     score = {"score": {"from": "assessment", "field": "score", "unit": ""}}
     if not subject.get("reading"):
         return score

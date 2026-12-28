@@ -8,13 +8,20 @@ same thing every time.
     Track <TICKER>, good below <price>    create_tracker (stock kind)
     Track <title> [hourly|daily|weekly]   create_tracker (topic kind)
     Show me <title>                       set_focus on that tracker
-    Show widget <title>                   set_focus on that widget
-    Show screen <name>                    set_focus on that screen
+    Show screen <name>                    set_focus on that fixed screen
+    Show page <title>                     set_focus on that page
+    Show component <title>                set_focus on that component
+    Enlarge component <title>             set_focus on that component, opened large
     Show latest <title>                   record_observation, then set_focus on it inside the tracker's view
     Show everything                       set_focus with no tracker
     Follow <title> in <unit>: <number>    create_tracker (topic kind with a reading), then its first reading
-    Widget <title>: <kind> of <tracker>   add_widget, then set_focus on the board
-    Remove widget <title>                 remove_widget
+    Page <title>                          add_page, then set_focus on it
+    Remove page <title>                   remove_page (refused while it holds components)
+    Component <title>: <type> of <tracker> on <page>
+                                          add_component, then set_focus on it
+    Move component <title> to <page>      update_component, to that page
+    Widen component <title> to <columns>  update_component, to that width
+    Remove component <title>              remove_component
     Mark <title> <level>                  record_assessment at that level
     Practice <title>                      create_tracker (practice kind, a gap)
     Did <title>                           record_observation on the day the message was sent
@@ -88,9 +95,12 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
                                   "cadence": cadence}, f"Tracking {title} {cadence}."
     if head == "show everything":
         return "set_focus", {}, "Showing everything."
-    if head == "show widget":
+    if head in ("show component", "enlarge component"):
         title = " ".join(words[2:])
-        return "set_focus", {"widget": slug_of(title)}, f"{title} is on screen."
+        return "set_focus", {"component": slug_of(title), "enlarge": head.startswith("enlarge")}, f"{title} is on screen."
+    if head == "show page":
+        title = " ".join(words[2:])
+        return "set_focus", {"page": slug_of(title)}, f"The page {title} is on screen."
     if head == "show screen":
         return "set_focus", {"screen": words[2]}, f"The {words[2]} is on screen."
     if head == "show latest":
@@ -109,14 +119,28 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
                 ("record_observation", {"slug": slug, "observed_at": sent_day, "source_url": "https://rates.example/today",
                                         "summary": f"{title} is {number}.", "payload": {"figure": float(number), "reading": True}})], \
             f"Following {title}."
-    if words and words[0].lower() == "widget":
-        title, _, rest = " ".join(words[1:]).partition(": ")
-        kind, _, tracker = rest.partition(" of ")
-        return [("add_widget", {"slug": slug_of(title), "title": title, "kind": kind, "trackers": [slug_of(tracker)]}),
-                ("set_focus", {"screen": "board"})], f"{title} is on the board."
-    if head == "remove widget":
+    if words and words[0].lower() == "page":
+        title = " ".join(words[1:])
+        return [("add_page", {"slug": slug_of(title), "title": title}), ("set_focus", {"page": slug_of(title)})], f"{title} is a page."
+    if head == "remove page":
         title = " ".join(words[2:])
-        return "remove_widget", {"slug": slug_of(title)}, f"{title} is off the board."
+        return "remove_page", {"slug": slug_of(title)}, f"The page {title} is gone."
+    if words and words[0].lower() == "component":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        drawn, _, page = rest.rpartition(" on ")
+        type_name, _, tracker = drawn.partition(" of ")
+        return [("add_component", {"slug": slug_of(title), "page": slug_of(page), "type": type_name, "title": title,
+                                   "config": {"trackers": [slug_of(tracker)]}}),
+                ("set_focus", {"component": slug_of(title)})], f"{title} is on {page}."
+    if head == "move component":
+        title, _, page = " ".join(words[2:]).rpartition(" to ")
+        return "update_component", {"slug": slug_of(title), "page": slug_of(page)}, f"{title} is on {page}."
+    if head == "widen component":
+        title, _, columns = " ".join(words[2:]).rpartition(" to ")
+        return "update_component", {"slug": slug_of(title), "width": int(columns)}, f"{title} is {columns} columns wide."
+    if head == "remove component":
+        title = " ".join(words[2:])
+        return "remove_component", {"slug": slug_of(title)}, f"{title} is off its page."
     if words and words[0].lower() == "mark":
         title, level = " ".join(words[1:-1]), words[-1].lower()
         return "record_assessment", {"slug": slug_of(title), "state": {"level": level},

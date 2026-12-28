@@ -130,7 +130,7 @@ def country(iso3: str):
 
 
 def measures(subject: dict) -> dict[str, dict]:
-    """The numbers a widget can draw."""
+    """The numbers a component can draw."""
     return {"score": {"from": "assessment", "field": "peace_score", "unit": ""}}
 
 
