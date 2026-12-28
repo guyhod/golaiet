@@ -1,8 +1,8 @@
-// What the board's widgets compute before drawing: pure, so Vitest covers it.
-import type { Point, Series } from "../../api";
-import type { ChartOption, Palette } from "../../chart";
+// What the components that draw numbers compute before drawing: pure, so Vitest covers it.
+import type { Point, Series } from "../api";
+import type { ChartOption, Palette } from "../chart";
 
-/** A value as the board writes it: whole numbers in full, fractions to two places, small ones to three digits. */
+/** A value as a component writes it: whole numbers in full, fractions to two places, small ones to three digits. */
 export function written(value: number, unit = ""): string {
   const number = value !== 0 && Math.abs(value) < 1
     ? value.toLocaleString("en-US", { maximumSignificantDigits: 3 })

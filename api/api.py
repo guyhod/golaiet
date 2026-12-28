@@ -12,8 +12,8 @@ from django.utils import timezone
 from ninja import NinjaAPI
 
 from chat import telegram
-from core import kinds, life, widgets
-from core.models import Alert, Assessment, Focus, Observation, Tracker, Widget
+from core import kinds, life, pages
+from core.models import Alert, Assessment, Focus, Observation, Tracker
 from scheduler.models import JobRun
 
 api = NinjaAPI(title="Golaiet", version="0.1")
@@ -67,8 +67,7 @@ def _alert(alert: Alert) -> dict:
 
 def _focus() -> dict:
     focus = Focus.current()
-    return {"tracker": focus.tracker.slug if focus.tracker else None, "view": focus.view,
-            "view_params": focus.view_params, "note": focus.note, "set_at": focus.set_at.isoformat()}
+    return {**pages.focused(focus), "set_at": focus.set_at.isoformat()}
 
 
 @api.get("/trackers")
@@ -106,10 +105,10 @@ def prices(request, slug: str, days: int = 30):
     return [{"at": tick.observed_at, "price": tick.payload["price"]} for tick in ticks]
 
 
-@api.get("/widgets")
-def board_widgets(request):
-    """The board: every widget in its order, with what it draws."""
-    return [widgets.draw(widget) for widget in Widget.objects.prefetch_related("trackers")]
+@api.get("/pages")
+def dashboard_pages(request):
+    """The pages after the fixed screens, in the bar's order, each with its components and what they draw."""
+    return pages.board()
 
 
 @api.get("/life")

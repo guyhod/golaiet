@@ -49,6 +49,8 @@ p { margin: 0.3rem 0; line-height: 1.4; }
 .tabs { display: flex; gap: 0.3rem; }
 .tabs button { padding: 0.2rem 0.8rem; border: 1px solid var(--line); border-radius: 0.3rem; color: var(--muted); }
 .tabs button.on { color: var(--text); border-color: var(--text); }
+/* On a phone the bar breaks into lines, and the tabs, which grow with the pages, into theirs. */
+@media (max-width: 45rem) { .bar, .tabs { flex-wrap: wrap; } .bar { gap: 0.5rem 1rem; padding: 0.6rem 0.8rem; } main { padding: 0.8rem; } }
 .bar .admin-link { margin-inline-start: auto; text-decoration: none; }
 .bar .admin-link:hover { color: var(--text); }
 .note { margin-left: auto; color: var(--muted); font-style: italic; }
@@ -167,32 +169,53 @@ main.full > .globe { flex: 1; height: auto; min-height: 0; }
 .stock .figure { font-size: 2rem; }
 .stock .chart { flex: none; min-height: 11rem; height: 11rem; }
 
-/* The board: widgets in the order they were given, a wide one over two columns. */
-main:has(> .board) { overflow-y: auto; }
-.board { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr)); gap: 1rem; align-items: stretch; }
-.widget { background: var(--panel); border: 1px solid var(--line); border-radius: 0.6rem; padding: 1rem 1.2rem; min-width: 0;
-          display: flex; flex-direction: column; gap: 0.6rem; }
-@media (min-width: 60rem) { .widget.wide { grid-column: span 2; } }
-.widget h2 { font-size: 1.1rem; }
-.widget h2 button { text-align: start; font-weight: inherit; }
-/* One widget over the board, large enough to read across the room. */
-.widget.enlarged { border: 0; padding: 0; background: none; gap: 1.2rem; font-size: 1.2rem; }
-.widget.enlarged .headline .figure { font-size: 7rem; }
-.widget.enlarged .chart { height: 55vh; }
-.widget .headline { display: block; }
-.widget .headline .figure { font-size: 3rem; font-weight: 600; line-height: 1.1; }
-.widget .chart { flex: none; height: 14rem; min-height: 0; }
-.widget .bars { flex: 1; min-width: 0; }
-.widget ul { list-style: none; margin: 0; padding: 0; }
-.widget .key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; font-size: 0.9rem; }
-.widget .key button { display: flex; align-items: center; gap: 0.5rem; }
-.widget .key .swatch { flex: none; width: 1rem; height: 0.2rem; border-radius: 0.1rem; }
-.widget .rows li { border-top: 1px solid var(--line); padding: 0.5rem 0; }
-.widget .rows li:first-child { border-top: 0; }
-.widget .level-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; width: 100%; }
-.widget .rows button:hover, .widget .key button:hover, .widget .headline:hover .figure { text-decoration: underline; }
-.widget .level { color: var(--text); white-space: nowrap; }
-.widget .level::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-inline-end: 0.5rem; background: var(--level-colour); }
+/* A page: its components in their order on four columns, two on a middling screen and one on a phone. Every
+   component sits in the same frame; its width is columns and its height one of five names. */
+main:has(> .page) { overflow-y: auto; }
+.page { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+.component { background: var(--panel); border: 1px solid var(--line); border-radius: 0.6rem; padding: 1rem 1.2rem; min-width: 0;
+             display: flex; flex-direction: column; gap: 0.6rem; }
+.component.w-2 { grid-column: span 2; }
+.component.w-3 { grid-column: span 3; }
+.component.w-4 { grid-column: span 4; }
+@media (max-width: 80rem) {
+  .page { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .component.w-3, .component.w-4 { grid-column: span 2; }
+}
+@media (max-width: 45rem) {
+  .page { grid-template-columns: minmax(0, 1fr); }
+  .component.w-2, .component.w-3, .component.w-4 { grid-column: auto; }
+}
+.component.h-small { height: 12rem; }
+.component.h-medium { height: 20rem; }
+.component.h-large { height: 32rem; }
+.component.h-full { height: calc(100vh - 7rem); }
+.component .body { display: flex; flex-direction: column; gap: 0.6rem; flex: 1; min-height: 0; }
+.component:not(.h-auto) .body { overflow-y: auto; }
+/* The component a focus from a conversation points at. */
+.component[aria-current] { outline: 2px solid var(--text); outline-offset: 0.2rem; }
+.component h2 { font-size: 1.1rem; }
+.component h2 button { text-align: start; font-weight: inherit; }
+/* One component over the page, large enough to read across the room. */
+.component.enlarged { border: 0; padding: 0; background: none; gap: 1.2rem; font-size: 1.2rem; }
+.component.enlarged .headline .figure { font-size: 7rem; }
+.component.enlarged .chart { height: 55vh; }
+.component .headline { display: block; }
+.component .headline .figure { font-size: 3rem; font-weight: 600; line-height: 1.1; }
+.component .chart { flex: none; height: 14rem; min-height: 0; }
+.component:not(.h-auto, .enlarged) .chart { flex: 1; height: auto; min-height: 6rem; }
+.component .bars { flex: 1; min-width: 0; }
+.component ul { list-style: none; margin: 0; padding: 0; }
+.component .key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; font-size: 0.9rem; }
+.component .key button { display: flex; align-items: center; gap: 0.5rem; }
+.component .key .swatch { flex: none; width: 1rem; height: 0.2rem; border-radius: 0.1rem; }
+.component .rows li { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+.component .rows li:first-child { border-top: 0; }
+.component .rows li[aria-current] { outline: 2px solid var(--text); outline-offset: 0.2rem; border-radius: 0.3rem; }
+.component .level-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; width: 100%; }
+.component .rows button:hover, .component .key button:hover, .component .headline:hover .figure { text-decoration: underline; }
+.component .level { color: var(--text); white-space: nowrap; }
+.component .level::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-inline-end: 0.5rem; background: var(--level-colour); }
 
 /* The news room, in Hebrew: a desk per country, war and politics side by side; per lens the
    digest with its figure, then the items by day. */

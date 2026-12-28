@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Series } from "../../api";
+import type { Series } from "../api";
 import { barsOption, changeOf, lineOption, written } from "./option";
 
 const palette = { text: "#fff", muted: "#888", line: "#333", panel: "#111", level: "#2563eb" };

@@ -41,20 +41,29 @@ export type PricePoint = { at: string; price: number };
 
 export type Point = { at: string; value: number };
 
-/** One tracker's number on a widget: its latest value whatever its age, and its points in the widget's window. */
+/** One tracker's number on a component: its latest value whatever its age, and its points in the component's window. */
 export type Series = { slug: string; title: string; unit: string; latest: Point | null; points: Point[] };
 
-export type Widget = {
+/** One thing on a page, as the server hands it over ready to draw. `data` is in the shape of its type, which the
+ *  file of that type under components/ reads; `empty` says that nothing is recorded yet for it to show, and
+ *  `error` that this row cannot be drawn. */
+export type Component = {
   slug: string;
   title: string;
-  kind: "number" | "line" | "bars" | "levels" | "list";
-  wide: boolean;
-  options: { measure?: string; days?: number; limit?: number };
-  trackers: { slug: string; view: string }[];
-  series: Series[];
-  levels: { slug: string; title: string; level: string | null; level_rank: number; at: string | null }[];
-  news: { id: number; slug: string; title: string; observed_at: string; source_url: string; summary: string }[];
+  type: string;
+  width: number;
+  height: "auto" | "small" | "medium" | "large" | "full";
+  config: Record<string, unknown>;
+  data: unknown;
+  empty: boolean;
+  error: string | null;
 };
+
+/** A tab that was added to the dashboard, with its components in their order. */
+export type Page = { slug: string; title: string; components: Component[] };
+
+/** What a component needs to open a tracker it draws: the tracker's name and its view. */
+export type Opened = { slug: string; view: string };
 
 export type Alert = {
   id: number;
@@ -67,6 +76,8 @@ export type Alert = {
 
 export type Focus = {
   tracker: string | null;
+  component: string | null;
+  page: string | null;
   view: string;
   view_params: Record<string, unknown>;
   note: string;

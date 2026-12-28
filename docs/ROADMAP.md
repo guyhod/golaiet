@@ -176,14 +176,18 @@ Exit test:
 
 Not in it: a message pushed to the agent (it collects).
 
-## Beside the phases: the board (2026-12-28)
+## Beside the phases: the dashboard that Golaiet arranges (2026-12-28)
 
-Exit test:
-1. "Add a widget with the dollar rate" creates a topic with a reading and a widget; the first run fills it, and each later run adds a point.
-2. "Add a chart of my stocks" is on the board within a few seconds, with its history.
-3. The admin asks his agent to show one of them, and the open dashboard changes by itself.
+Built in steps, each of which leaves a working system.
 
-Not in it: a widget whose form is not one of the five, and widgets of life trackers.
+**Step 1, pages and components.** Exit test:
+1. "Open a page named market" adds a tab to an open dashboard, with no reload.
+2. "Put the dollar rate on it" creates a topic with a reading and a component; the first run fills it, and each later run adds a point.
+3. A component moves to another page, changes its width and is removed, and the screen follows by itself.
+4. The admin asks his agent to show one of them: the open dashboard goes to its page, scrolls to it and marks it.
+5. The widgets that were on the board are components on a page named Board, and draw the same.
+
+Next: a source for a component (a filtered query, or values that Golaiet writes), a policy that keeps foreign code out of the browser, a chart whose every option Golaiet sets, and the fixed screens as components.
 
 ## After Phase 5: the direction (not yet a phase)
 

@@ -12,8 +12,8 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 
 from agent import tools
-from . import kinds, widgets
-from .models import Alert, Assessment, Focus, Observation, Tracker, Widget
+from . import components, kinds
+from .models import Alert, Assessment, Component, Focus, Observation, Page, Tracker
 
 
 class TrackerForm(forms.ModelForm):
@@ -118,28 +118,37 @@ class AlertAdmin(admin.ModelAdmin):
         return alert.text[:100]
 
 
-class WidgetForm(forms.ModelForm):
+@admin.register(Page)
+class PageAdmin(admin.ModelAdmin):
+    list_display = ("slug", "title", "position")
+
+
+class ComponentForm(forms.ModelForm):
+    type = forms.ChoiceField(choices=[(name, name) for name in components.NAMES])
+    height = forms.ChoiceField(choices=[(name, name) for name in components.HEIGHTS])
+
     class Meta:
-        model = Widget
-        fields = ("slug", "title", "kind", "trackers", "options", "wide", "position")
+        model = Component
+        fields = ("slug", "page", "type", "title", "config", "width", "height", "position")
 
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("kind") and cleaned.get("trackers") is not None:
+        if cleaned.get("type") and not self.errors:
             try:
-                cleaned["options"] = widgets.validate(cleaned["kind"], list(cleaned["trackers"]), cleaned.get("options") or {})
+                components.validate_size(cleaned["width"], cleaned["height"])
+                cleaned["config"] = components.validate(cleaned["type"], cleaned.get("config") or {}, Tracker.objects.all())
             except ValueError as problem:
                 self.add_error(None, str(problem))
         return cleaned
 
 
-@admin.register(Widget)
-class WidgetAdmin(admin.ModelAdmin):
-    form = WidgetForm
-    list_display = ("slug", "title", "kind", "position", "wide")
-    list_filter = ("kind",)
+@admin.register(Component)
+class ComponentAdmin(admin.ModelAdmin):
+    form = ComponentForm
+    list_display = ("slug", "page", "title", "type", "position", "width", "height")
+    list_filter = ("page", "type")
 
 
 @admin.register(Focus)
 class FocusAdmin(admin.ModelAdmin):
-    list_display = ("tracker", "view", "set_at", "set_by_message", "note")
+    list_display = ("tracker", "component", "page", "view", "set_at", "set_by_message", "note")

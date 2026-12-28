@@ -51,7 +51,8 @@ def test_tools_list_keeps_names_docs_and_schemas():
     listed = {tool["name"]: tool for tool in call_through_server("tools/list", {})["tools"]}
     assert set(listed) == {"list_trackers", "get_tracker", "create_tracker", "update_tracker", "record_observation",
                            "search_observations", "record_assessment", "raise_alert", "set_focus", "add_note", "message_agent",
-                           "list_widgets", "add_widget", "update_widget", "remove_widget",
+                           "list_pages", "add_page", "update_page", "remove_page", "list_component_types",
+                           "list_components", "add_component", "update_component", "remove_component",
                            "create_reminder", "list_reminders", "update_reminder", "delete_reminder"}
     assert "required" not in listed["set_focus"]["inputSchema"]
     assert listed["record_observation"]["inputSchema"]["required"] == ["slug", "observed_at", "source_url", "summary"]
