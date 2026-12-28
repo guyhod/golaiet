@@ -14,7 +14,7 @@ from django.utils.html import format_html
 from agent import tools
 from . import components, kinds
 from . import source as sources
-from .models import Alert, Assessment, Component, Focus, Observation, Page, Tracker
+from .models import Alert, Assessment, Component, DashboardVersion, Focus, Observation, Page, Tracker
 
 
 class TrackerForm(forms.ModelForm):
@@ -156,6 +156,16 @@ class ComponentAdmin(admin.ModelAdmin):
     form = ComponentForm
     list_display = ("slug", "page", "title", "type", "position", "width", "height")
     list_filter = ("page", "type")
+
+
+@admin.register(DashboardVersion)
+class DashboardVersionAdmin(admin.ModelAdmin):
+    list_display = ("pk", "at", "own_initiative", "what", "job_run")
+    list_filter = ("own_initiative",)
+
+    @admin.display(description="what changed")
+    def what(self, version):
+        return "; ".join(version.changes)[:100]
 
 
 @admin.register(Focus)

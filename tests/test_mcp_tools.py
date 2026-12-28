@@ -53,6 +53,7 @@ def test_tools_list_keeps_names_docs_and_schemas():
                            "search_observations", "record_assessment", "raise_alert", "set_focus", "add_note", "message_agent",
                            "list_pages", "add_page", "update_page", "remove_page", "list_component_types", "describe_data", "run_query",
                            "list_components", "add_component", "update_component", "remove_component",
+                           "list_dashboard_versions", "restore_dashboard",
                            "create_reminder", "list_reminders", "update_reminder", "delete_reminder"}
     assert "required" not in listed["set_focus"]["inputSchema"]
     assert listed["record_observation"]["inputSchema"]["required"] == ["slug", "observed_at", "source_url", "summary"]

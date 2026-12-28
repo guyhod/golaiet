@@ -74,7 +74,8 @@ export type Opened = { slug: string; view: string };
 
 export type Alert = {
   id: number;
-  tracker: string;
+  /** null: about the dashboard itself. */
+  tracker: string | null;
   level: string;
   text: string;
   created_at: string;

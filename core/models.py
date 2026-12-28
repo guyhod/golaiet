@@ -127,9 +127,10 @@ class Alert(models.Model):
     raise_alert. The flow delivers it to Telegram after the session has
     exited; the tool server never sends. The latest alert of a tracker is the
     open one, so another at the same level is not raised until the level
-    changes."""
+    changes. One without a tracker is about the dashboard itself
+    (core/versions.py)."""
 
-    tracker = models.ForeignKey(Tracker, on_delete=models.CASCADE, related_name="alerts")
+    tracker = models.ForeignKey(Tracker, null=True, blank=True, on_delete=models.CASCADE, related_name="alerts")
     assessment = models.ForeignKey(Assessment, null=True, blank=True, on_delete=models.SET_NULL, related_name="alerts")
     level = models.CharField(max_length=30)
     text = models.TextField()
@@ -143,7 +144,7 @@ class Alert(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"{self.tracker.slug} {self.level}: {self.text[:60]}"
+        return f"{self.tracker.slug if self.tracker else 'golaiet'} {self.level}: {self.text[:60]}"
 
 
 class Page(models.Model):
@@ -180,6 +181,7 @@ class Component(models.Model):
     position = models.PositiveIntegerField(default=0, help_text="Place on its page, 1 first.")
     created_by_message = models.ForeignKey("chat.Message", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
                                            help_text="The message that asked for this component.")
+    own_initiative = models.BooleanField(default=False, help_text="Golaiet put it here in a scheduled run and nobody asked for it: it may take it off again by itself.")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -188,6 +190,26 @@ class Component(models.Model):
 
     def __str__(self):
         return f"{self.type}/{self.slug}"
+
+
+class DashboardVersion(models.Model):
+    """What the pages and components were before one change to them, a conversation turn's or a scheduled
+    run's. Written and read in core/versions.py."""
+
+    at = models.DateTimeField(auto_now_add=True)
+    before = models.JSONField(default=list, blank=True, help_text="Every page with its components, as they were until this change.")
+    changes = models.JSONField(default=list, blank=True, help_text="What was changed, a sentence for each.")
+    reasons = models.JSONField(default=list, blank=True, help_text="Why, when Golaiet changed it on its own.")
+    own_initiative = models.BooleanField(default=False, help_text="A scheduled run changed it; nobody asked.")
+    message = models.ForeignKey("chat.Message", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                help_text="The message that asked for the change.")
+    job_run = models.ForeignKey("scheduler.JobRun", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-pk"]
+
+    def __str__(self):
+        return f"before {self.at:%Y-%m-%d %H:%M}: {'; '.join(self.changes)[:80]}"
 
 
 class Focus(models.Model):

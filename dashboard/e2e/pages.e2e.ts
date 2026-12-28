@@ -91,6 +91,20 @@ test("a table of every stock grows by itself, and written values say when they w
   await expect(page.getByRole("dialog").getByRole("heading", { name: "BBB" })).toBeVisible();
 });
 
+test("the last change to the dashboard is taken back in chat, and the screen follows", async ({ page }) => {
+  await page.goto("/");
+  await say("Show page Market");
+  const region = (name: string) => page.getByRole("region", { name });
+  await expect(region("Ideas")).toBeVisible();
+  const names = () => page.getByRole("main").getByRole("region").evaluateAll((all) => all.map((each) => `${each.getAttribute("aria-label") ?? each.getAttribute("aria-labelledby")} ${each.className}`));
+  const before = await names();
+  expect(await say("Remove component Ideas")).toBe("Ideas is off its page.");
+  await expect(region("Ideas")).toHaveCount(0, { timeout: 30_000 });
+  expect(await say("Undo the dashboard")).toBe("The dashboard is as it was.");
+  await expect(region("Ideas")).toContainText("12", { timeout: 30_000 });
+  expect(await names()).toEqual(before);
+});
+
 test("the screen moves by itself to one component on its page, opens it large, then goes to one finding inside a tracker", async ({ page }) => {
   expect(await say("Show everything")).toBe("Showing everything.");
   await page.goto("/");

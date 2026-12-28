@@ -54,7 +54,7 @@ def test_the_right_token_gets_the_archive_with_its_length_and_how_this_side_stan
     assert answer["Content-Length"] == str(len(b"an archive")) and answer["Content-Type"] == "application/octet-stream"
     state = json.loads(answer[backup.STATE_HEADER])
     assert set(state) == {"taken_at", "migrations", "counts", "is_copy", "scheduler_alive", "runs_running"}
-    assert "core_tracker" in state["counts"] and state["migrations"]["core"].startswith("000")
+    assert "core_tracker" in state["counts"] and state["migrations"]["core"][:4].isdigit()
     assert (state["is_copy"], state["scheduler_alive"], state["runs_running"]) == (False, False, 1)
     assert not tmp_path.exists(), "nothing of the dump is left behind"
     assert TOKEN not in caplog.text + str(dict(answer.headers))

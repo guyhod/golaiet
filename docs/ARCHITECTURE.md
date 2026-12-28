@@ -71,7 +71,7 @@ stale (conflict map decision D5 and `Life/Golaiet`'s "the counter is never
 stored" rule).
 
 ### alert
-tracker FK · assessment FK (nullable) · level · text · job_run FK ·
+tracker FK (null: about the dashboard itself, one for each run that changed it on its own, `announce` in `core/versions.py`) · assessment FK (nullable) · level · text · job_run FK ·
 created_at · delivered_at · delivery_error. Raised by the kind's rule inside
 `record_assessment` (level change) or by `raise_alert`; delivered by the flow
 after the CLI has exited (`chat/alerts.py`), never by the tool server. The
@@ -172,6 +172,19 @@ Life trackers may be drawn outside the Life screen. A query runs over the
 trackers its asker may know of (`_trackers()`), so for an agent that does not
 speak for the admin they do not exist in it.
 
+A component has `own_initiative` when a scheduled run put it there and nobody
+asked; a change by the admin clears it.
+
+### dashboard_version
+at · before JSON (every page with its components as they were) · changes JSON
+(a sentence for each) · reasons JSON · own_initiative · message FK · job_run
+FK. One conversation turn or one run is one row, written with the change in one
+transaction (`change` in `core/versions.py`, which every tool that changes a
+page or a component goes through). A row holds what stood until its moment, so
+what the dashboard was at some time is the first version after it. Going back
+is a change too, and leaves its own row. The last 100 are kept. An edit in the
+admin site leaves no version.
+
 ### focus  (singleton)
 tracker FK, component FK, page FK (one of them at most) · view · view_params
 JSON · set_at · set_by_message FK · note. With a tracker, view_params points
@@ -257,6 +270,7 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `list_component_types()` | for each type: what it draws, the columns it needs and takes, its config, what a focus points at inside it |
 | `describe_data(kind?)`, `run_query(query)` | what a query can name, by kind; and its rows, 50 at most, to look something up or to try a query before a component gets it |
 | `list_components(page?)`, `add_component(…)`, `update_component(slug, …)`, `remove_component(slug)` | the components; an update changes only what is sent, and removing one leaves its trackers as they are |
+| `list_dashboard_versions()`, `restore_dashboard(version)` | what was changed on the pages, by whom and why; and every page and component as it was before one change |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
 | `create_reminder(slug, text, at?, repeat?)` | a text sent to the admin at one time, or repeating by a crontab; `list_reminders()`, `update_reminder(…)` and `delete_reminder(slug)` beside it |
 | `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations |
@@ -279,8 +293,13 @@ on the same session with the three read tools only (`list_trackers`,
 `get_tracker`, `search_observations`) and no built-in tool: it asks, and
 records nothing. Collect sessions get
 only `record_observation` plus the web tools. Assess sessions get
-`record_assessment` and `raise_alert` and no built-in tool at all
-(`--tools ""`, probed 2026-10-10: the MCP tools stay). No session has Bash or the
+`record_assessment`, `raise_alert` and the tools that arrange the dashboard
+and query the rows (`DASHBOARD_TOOLS` in `agent/flows/assess.py`), and no
+built-in tool at all (`--tools ""`, probed 2026-10-10: the MCP tools stay).
+They are the only scheduled sessions that may arrange it: a session that reads
+the web and the rows could be talked by a page into carrying the rows out.
+There the tools ask for a reason (`why`) and refuse to remove a page, or a
+component that no scheduled run added. No session has Bash or the
 file tools at all (`--tools` narrows the built-ins; MCP tools are unaffected).
 
 ## 6. Agent runtime
@@ -310,7 +329,7 @@ goes through the Django ORM, in whichever process it happens.
 
 The MCP server is not a wrapper around Django. It **is** a Django process,
 the same code and settings as `web` and `scheduler`, whose only job is to
-expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries) to the CLI over a pipe.
+expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries, twenty-eight with the versions) to the CLI over a pipe.
 
 ```
 Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [ORM → Postgres]
