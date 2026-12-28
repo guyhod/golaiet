@@ -3,8 +3,8 @@
 An agent that can ask for a code itself is paired instead, with no token to
 carry (chat/pairing.py). Prints the agent's token, once: only its hash is kept. A token that was lost
 or seen by somebody else is replaced with --new-token, and the old one stops
-working at once. Who speaks for the admin is settled here for good. Turning an agent off is
-in the admin site, under MCP agents."""
+working at once. --speaks-for-admin gives full access at once; an agent that asks can be given
+it later. That and turning an agent off are in the admin site, under MCP agents."""
 from django.core.management.base import BaseCommand, CommandError
 from django.core.validators import slug_re
 

@@ -221,11 +221,33 @@ def test_editing_an_agent_leaves_alone_a_token_that_was_renewed_meanwhile(admin,
     assert mcp_agents.agent_of(renewed[0]["access_token"]).about == "Edited."
 
 
-def test_the_agent_that_speaks_for_the_admin_is_never_given_to_a_pairing(admin):
+def test_the_admin_gives_one_agent_full_access_and_its_connection_goes_on(admin):
+    tokens, other = paired("anna"), paired("laptop")
+    anna, laptop = MCPAgent.objects.get(name="anna"), MCPAgent.objects.get(name="laptop")
+    Conversation.objects.filter(pk=mcp_agents.conversation_with(anna).pk).update(session_id="of-questions-only")
+
+    def give(*agents):
+        return admin.post("/admin/chat/mcpagent/", {"action": "full_access", "_selected_action": [agent.pk for agent in agents]}, follow=True).content.decode()
+    assert "Choose one agent" in give(anna, laptop) and MCPAgent.admins() is None
+    assert "speaks for you from now on" in give(anna) and MCPAgent.admins() == anna
+    assert mcp_agents.conversation_with(anna).session_id == ""
+    assert mcp_agents.agent_of(tokens["access_token"]).speaks_for_admin and pairing.renew(tokens["refresh_token"])
+    assert "anna already speaks for the admin" in give(laptop)
+    assert not mcp_agents.agent_of(other["access_token"]).speaks_for_admin
+
+
+def test_an_agent_with_full_access_is_paired_again_as_itself_and_not_beside_another(admin):
     add("secretary", speaks_for_admin=True)
+    secretary = MCPAgent.objects.get()
     asked = ask()
-    page = admin.post(PAGE, {"code": asked["user_code"], "answer": "approve", "agent": MCPAgent.objects.get().pk}).content.decode()
-    assert "Select a valid choice" in page and refusal(poll, asked) == "authorization_pending"
+    assert "with FULL access: it speaks for you" in admin.post(PAGE, {"code": asked["user_code"]}).content.decode()
+    mcp_agents.disconnect(secretary)
+    add("second", speaks_for_admin=True)
+    answer = {"code": asked["user_code"], "answer": "approve", "agent": secretary.pk}
+    assert "second already speaks for the admin" in admin.post(PAGE, answer).content.decode()
+    mcp_agents.disconnect(MCPAgent.admins())
+    admin.post(PAGE, answer)
+    assert mcp_agents.agent_of(poll(asked)["access_token"]) == secretary == MCPAgent.admins()
 
 
 # ---------------- the door ----------------
