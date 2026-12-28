@@ -1,0 +1,17 @@
+{# What an agent gets, who it is let in as, and the two answers: the same for a code and for a sign-in. #}
+  <h2>What a new agent will be able to do</h2>
+  <ul>
+    <li>Send Golaiet questions and collect the answers.</li>
+    <li>Reach what is tracked, without the life trackers.</li>
+  </ul>
+  <p>It changes nothing, does not speak for you, and gets neither your alerts nor the Friday brief. You can disconnect it at any time, in the list of MCP agents.</p>
+  {% if back %}<p>{{ back }}</p>{% endif %}
+  <fieldset class="module aligned">
+  {% for field in form %}
+    <div class="form-row">{{ field.errors }}{{ field.label_tag }} {{ field }}<div class="help">{{ field.help_text }}</div></div>
+  {% endfor %}
+  </fieldset>
+  <div class="submit-row">
+    <button type="submit" class="button default" name="answer" value="approve">Approve</button>
+    <button type="submit" class="button" name="answer" value="reject" formnovalidate>Refuse</button>
+  </div>

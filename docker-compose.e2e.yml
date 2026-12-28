@@ -19,6 +19,7 @@ services:
       CLAUDE_CODE_OAUTH_TOKEN: ""
       ANTHROPIC_API_KEY: ""
       DUMP_TOKEN: a-test-value-that-guards-nothing-outside-the-e2e-stack
+      DOOR_URL: http://door:8004   # mcp_agents_check, which runs here, approves a sign-in to it
     volumes:
       - ./tests:/app/tests:ro
       # Never the real vault, whatever VAULT_HOST_DIR is in .env: the same mount point, an empty folder.
@@ -42,6 +43,7 @@ services:
     restart: "no"
     environment:
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,door
+      DOOR_URL: http://door:8004
     ports: !reset []
 
   dashboard:

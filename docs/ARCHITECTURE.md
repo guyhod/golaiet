@@ -108,7 +108,8 @@ with every message) · token_hash (the token itself is kept nowhere; empty:
 not connected) · token_expires_at, refresh_family, refresh_hash, replaced_refresh_hash,
 refresh_expires_at (of an agent that was paired) ·
 enabled · speaks_for_admin (one enabled agent at most; given by the
-admin, never taken back from a connected agent) · last_seen_at. Never deleted,
+admin, never taken back from a connected agent) · writes_component_types (one
+enabled agent at most, never the one that speaks for the admin) · last_seen_at. Never deleted,
 only turned off.
 
 ### pairing
@@ -117,6 +118,20 @@ minutes. client_id (what it calls itself) · device_hash · user_code ·
 address · status (pending, approved, denied) · agent FK (who it was approved
 as) · interval_sec, polled_at (how often it may ask) · expires_at. Gone once
 the agent has its token.
+
+### sign_in
+A sign-in through the browser that the admin approved, for five minutes.
+code_hash · client_id · redirect_uri · code_challenge · agent FK ·
+expires_at. Gone at the first use of its code, a wrong one included.
+
+### failed_login
+address · at. A failed try at the admin's login. Five in 15 minutes from one
+address close it to that address; a good login clears them.
+
+### component_type_request
+name · draws · config, needs, takes (JSON: each name with a sentence) ·
+message FK (what the coding agent collects) · asked_by_message FK ·
+created_at. Answered once a type of that name exists.
 
 ### page
 One tab of the dashboard, after the fixed screens. slug · title · position ·
@@ -246,13 +261,14 @@ agent ──POST /mcp, its token──▶ door: send_message ─▶ Message(in) 
                                       Message(out), read_at empty
 agent ──POST /mcp, its token──▶ door: read_messages ─▶ every message not read yet, now marked read
 ```
-1. The token names the agent. Without a known one `/mcp` serves nothing. A token is made by hand (`add_mcp_agent`) or got by pairing (`chat/pairing.py`, OAuth's device grant): the agent asks the door for a code, the admin types it in the admin site and approves, and the agent is handed a token of an hour and a refresh token. A new agent that was paired only asks; the admin may then give it full access in the admin site.
+1. The token names the agent. Without a known one `/mcp` serves nothing. A token is made by hand (`add_mcp_agent`) or got in one of two ways, both of which end with a token of an hour and a refresh token. By pairing (`chat/pairing.py`, OAuth's device grant): the agent asks the door for a code, and the admin types it in the admin site and approves. By a sign-in through the browser (`chat/signin.py`, OAuth's authorization code with PKCE), once `DOOR_URL` is set: the door leads the client to a page of the admin site, behind the admin's login, where he sees who asks and approves, and the browser goes back with a code that the client trades at the door. A new agent only asks; the admin may then give it full access in the admin site.
 2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/mcp_agents.py`) is told by Postgres and also looks at the rows every 30 s. A message nobody has taken up waits, so nothing is lost while the scheduler is down.
 3. Each agent has one conversation and one Claude session. Messages of one agent are answered in order; up to three agents are answered side by side, and none of them waits for the admin's conversation.
-4. The session of the agent that speaks for the admin reaches everything (point 7). Any other agent's session has the three read tools and nothing else, and the life trackers do not exist for it, which the tools enforce from the message's own row.
+4. The session of the agent that speaks for the admin reaches everything (point 7). The one that writes component types can list the types and reach nothing that is tracked (point 8). Any other agent's session has the three read tools and nothing else, and the life trackers do not exist for it, which the tools enforce from the message's own row.
 5. A run that failed, or that a stopped scheduler left half done, leaves a reply that says so, and is not run again.
 6. Golaiet writes first with `message_agent`, when the admin asks for it. The message waits like a reply, and the session that hears the answer is shown what was asked, since another session asked it.
 7. The agent with `speaks_for_admin` is the one the admin talks through instead of Telegram. Its session has the tools, the rules and the conventions of his own conversation, and it gets the alerts, the failure notices and the Friday brief. While Telegram's credentials are set, alerts and notices go there too, and an alert counts as delivered only once Telegram took it. Nothing wakes the agent: what waits reaches him when the agent next looks.
+8. The agent with `writes_component_types` is the coding agent. `request_component_type` (`chat/coding_agent.py`) checks a description, stores it as a row and leaves it as a message; the agent collects it on its own schedule, writes the type and opens a pull request (`docs/ops/AGENTS.md`, section 6). `message_agent` does not reach it.
 
 ## 5. The agent's tools (MCP, stdio)
 
@@ -273,7 +289,8 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `list_dashboard_versions()`, `restore_dashboard(version)` | what was changed on the pages, by whom and why; and every page and component as it was before one change |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
 | `create_reminder(slug, text, at?, repeat?)` | a text sent to the admin at one time, or repeating by a crontab; `list_reminders()`, `update_reminder(…)` and `delete_reminder(slug)` beside it |
-| `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations |
+| `request_component_type(name, draws, config?, needs?, takes?)` | asks the coding agent for a type that no component has; an address, code or a life tracker's name is refused |
+| `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations, and never to the coding agent |
 | `add_note(slug, text)` | appends one dated line to the lane's own file in the vault, when Guy asks for a note; the only write outside the database |
 
 A cadence is `hourly`, `daily`, `weekly` or a crontab in the admin's time
@@ -329,7 +346,7 @@ goes through the Django ORM, in whichever process it happens.
 
 The MCP server is not a wrapper around Django. It **is** a Django process,
 the same code and settings as `web` and `scheduler`, whose only job is to
-expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries, twenty-eight with the versions) to the CLI over a pipe.
+expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries, twenty-eight with the versions, twenty-nine with `request_component_type`) to the CLI over a pipe.
 
 ```
 Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [ORM → Postgres]

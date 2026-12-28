@@ -1,4 +1,4 @@
-"""The twenty-eight functions the agent may call. Registered as MCP
+"""The twenty-nine functions the agent may call. Registered as MCP
 tools by `manage.py mcp_tools`; name, docstring and type hints become the tool
 name, description and schema the model sees. Each call is one short unit of
 ORM work; provenance (which run, which message) comes from the environment the
@@ -15,7 +15,7 @@ from django.conf import settings
 from django.core.validators import URLValidator, validate_slug
 from django.utils import timezone
 
-from chat import mcp_agents
+from chat import coding_agent, mcp_agents
 from chat.models import Message, MCPAgent
 from core import components, kinds, life, pages, versions
 from core import query as queries
@@ -43,6 +43,12 @@ def _message_id() -> int | None:
     return int(value) if value else None
 
 
+def _other_agent() -> MCPAgent | None:
+    """The MCP agent this session answers, unless it speaks for the admin. Read from the message's own row
+    and not from the prompt: what a session cannot reach it cannot be talked into telling."""
+    return MCPAgent.objects.filter(conversation__messages=_message_id(), speaks_for_admin=False).first() if _message_id() else None
+
+
 def _on_its_own() -> bool:
     """Whether nobody asked for what this session does: a scheduled run, which answers no message."""
     return _run_id() is not None and _message_id() is None
@@ -57,14 +63,16 @@ def _change(what: str, why: str):
 
 
 def _hides_life() -> bool:
-    """Whether this session answers an MCP agent that does not speak for the admin. Read from the message's
-    own row and not from the prompt: what a session cannot reach it cannot be talked into telling."""
-    return Message.objects.filter(pk=_message_id(), conversation__mcp_agent__speaks_for_admin=False).exists()
+    return _other_agent() is not None
 
 
 def _trackers():
-    """The trackers this session may know of: every one, or all but the life trackers for such an agent."""
-    return Tracker.objects.exclude(kind__in=kinds.LIFE) if _hides_life() else Tracker.objects.all()
+    """The trackers this session may know of: every one; for an agent that does not speak for the admin all but
+    the life trackers; and for the one that writes component types none."""
+    other = _other_agent()
+    if other is None:
+        return Tracker.objects.all()
+    return Tracker.objects.none() if other.writes_component_types else Tracker.objects.exclude(kind__in=kinds.LIFE)
 
 
 def _local(moment: datetime) -> str:
@@ -675,6 +683,22 @@ def remove_component(slug: str, why: str = "") -> dict:
     return {"removed": removed}
 
 
+def request_component_type(name: str, draws: str, config: dict | None = None, needs: dict | None = None,
+                           takes: dict | None = None) -> dict:
+    """Ask the coding agent for a component type that the dashboard lacks, when the admin wants to see something that no
+    type in list_component_types can draw. The agent collects the request when it next looks, writes the type and opens a
+    pull request; the type exists only after the admin has merged and deployed it, and then add_component can use it.
+    The request goes to a public repository: describe the kind of thing it draws, in plain English sentences, with no
+    address, no code, and nothing of what the admin tracks or said. name: one lowercase word (calendar). draws: what
+    it shows and how it is read, 600 characters at most. config: the settings it takes, needs: the columns its source must
+    have, takes: the columns it may have; each an object of name to sentence, in the way list_component_types shows
+    them. Asking again for the same name replaces the earlier request."""
+    asked = coding_agent.request(name, draws, config or {}, needs or {}, takes or {}, asked_by=_message_id(), run_id=_run_id())
+    agent = asked.message.conversation.mcp_agent
+    return {"id": asked.pk, "name": asked.name, "agent": agent.name, "agent_last_seen_at": _local(agent.last_seen_at) if agent.last_seen_at else None,
+            "still_to_come": ["the agent collects the request", "it opens a pull request", "the admin merges and deploys it"]}
+
+
 def list_dashboard_versions() -> list[dict]:
     """What was changed on the dashboard's pages and components, newest first: each version with its id, when, what
     changed, and whether you did it on your own in a scheduled run (with why) or were asked. A version holds the
@@ -740,7 +764,8 @@ def message_agent(name: str, text: str) -> dict:
     are). text: complete in itself, since the agent sees nothing else of this conversation."""
     if not text.strip():
         raise ValueError("text must not be empty")
-    known = MCPAgent.objects.filter(enabled=True).exclude(
+    # The coding agent hears from Golaiet through request_component_type alone, which checks what is said (chat/coding_agent.py).
+    known = MCPAgent.objects.filter(enabled=True, writes_component_types=False).exclude(
         conversation__in=Message.objects.filter(pk=_message_id()).values("conversation"))
     agent = known.filter(name=name).first()
     if agent is None:
@@ -842,5 +867,5 @@ def delete_reminder(slug: str) -> dict:
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
        record_assessment, raise_alert, set_focus, list_pages, add_page, update_page, remove_page, list_component_types,
        describe_data, run_query, list_components, add_component, update_component, remove_component,
-       list_dashboard_versions, restore_dashboard, add_note,
+       list_dashboard_versions, restore_dashboard, request_component_type, add_note,
        message_agent, create_reminder, list_reminders, update_reminder, delete_reminder)

@@ -1,12 +1,17 @@
 from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import path
 from django.utils import timezone
+from django.utils.text import slugify
 
-from . import mcp_agents, pairing
-from .models import Conversation, Message, MCPAgent
+from . import login, mcp_agents, pairing, signin
+from .models import ComponentTypeRequest, Conversation, Message, MCPAgent
+
+admin.site.login_form = login.AdminLogin
 
 
 class MCPAgentForm(forms.ModelForm):
@@ -16,6 +21,8 @@ class MCPAgentForm(forms.ModelForm):
         already = MCPAgent.admins()
         if cleaned.get("enabled") and self.instance.speaks_for_admin and already not in (None, self.instance):
             self.add_error("enabled", f"{already} already speaks for the admin: turn that off first.")
+        if cleaned.get("writes_component_types") and self.instance.speaks_for_admin:
+            self.add_error("writes_component_types", "It speaks for you, and the agent that writes component types reaches no data.")
         return cleaned
 
 
@@ -44,10 +51,16 @@ class PairForm(forms.Form):
         return cleaned
 
 
+class SignInForm(PairForm):
+    """The same for a sign-in through the browser, which never gives full access."""
+    agent = KnownAgentField(MCPAgent.objects.filter(speaks_for_admin=False), required=False, empty_label="a new agent",
+                            label="Let it in as", help_text=PairForm.base_fields["agent"].help_text)
+
+
 @admin.register(MCPAgent)
 class MCPAgentAdmin(admin.ModelAdmin):
     form = MCPAgentForm
-    list_display = ("name", "enabled", "speaks_for_admin", "connection", "last_seen_at", "created_at")
+    list_display = ("name", "enabled", "speaks_for_admin", "writes_component_types", "connection", "last_seen_at", "created_at")
     actions = ["disconnect", "full_access"]
     readonly_fields = ("name", "speaks_for_admin", "connection", "last_seen_at", "created_at")   # speaks_for_admin: given by the action below, never taken
 
@@ -57,6 +70,8 @@ class MCPAgentAdmin(admin.ModelAdmin):
     def save_model(self, request, agent, form, change):
         # Only what the form changed: the agent may have renewed its token since the page's row was read.
         agent.save(update_fields=form.changed_data)
+        if "writes_component_types" in form.changed_data:
+            mcp_agents.forget_session(agent)
 
     @admin.display
     def connection(self, agent):
@@ -87,7 +102,8 @@ class MCPAgentAdmin(admin.ModelAdmin):
             self.message_user(request, f"{agents[0]} speaks for you from now on. To take it back, disconnect it.")
 
     def get_urls(self):
-        return [path("pair/", self.admin_site.admin_view(self.pair), name="chat_mcpagent_pair"), *super().get_urls()]
+        return [path("pair/", self.admin_site.admin_view(self.pair), name="chat_mcpagent_pair"),
+                path("connect/", self.admin_site.admin_view(self.connect), name="chat_mcpagent_connect"), *super().get_urls()]
 
     def pair(self, request):
         """Where the admin types the code an agent showed, sees who asks and for what, and answers."""
@@ -113,6 +129,43 @@ class MCPAgentAdmin(admin.ModelAdmin):
                 return redirect("admin:chat_mcpagent_changelist")
         return render(request, "admin/chat/mcpagent/pair.html", {
             **self.admin_site.each_context(request), "title": "Connect an agent", "opts": self.model._meta, "asking": asking, "form": form})
+
+    def connect(self, request):
+        """Where the browser arrives when an agent signs in through it (chat/signin.py): the admin sees who asks
+        and answers, and the browser goes back to the agent. A policy that limits where this site's forms may lead
+        (CSP's form-action) has to allow the agents' addresses here, since the answer ends there."""
+        if not request.user.has_perm("chat.add_mcpagent"):
+            raise PermissionDenied
+        if not settings.DOOR_URL:
+            raise Http404("DOOR_URL is not set, so no agent signs in through the browser")
+        page = {**self.admin_site.each_context(request), "title": "Connect an agent", "opts": self.model._meta}
+        try:
+            asked = signin.read(request.GET)
+        except ValueError as refusal:
+            messages.error(request, f"Nobody was connected: {refusal}.")
+            return render(request, "admin/chat/mcpagent/connect.html", page, status=400)
+        try:
+            signin.check(request.GET)
+        except pairing.Refused as refusal:
+            return redirect(asked.back(error=refusal.error, error_description=refusal.description))
+        answer = request.POST.get("answer")
+        if answer == "reject":
+            return redirect(asked.back(error="access_denied", error_description="the admin refused"))
+        form = SignInForm(request.POST if answer == "approve" else None, initial={"name": slugify(asked.client_name)})
+        if answer == "approve" and form.is_valid():
+            return redirect(signin.approve(asked, form.cleaned_data["agent"], form.cleaned_data["name"], form.cleaned_data["about"]))
+        return render(request, "admin/chat/mcpagent/connect.html", {**page, "asked": asked, "form": form})
+
+
+@admin.register(ComponentTypeRequest)
+class ComponentTypeRequestAdmin(admin.ModelAdmin):
+    list_display = ("name", "draws", "created_at")
+
+    def has_add_permission(self, request):
+        return False   # Golaiet asks, through request_component_type, which checks what is said
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Conversation)
