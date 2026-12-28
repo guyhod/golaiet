@@ -1,0 +1,15 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">{% endblock %}
+{% block content %}
+{% if asked %}
+<form method="post" autocomplete="off">{% csrf_token %}
+  <p><strong>{{ asked.client_name }}</strong> asks to connect. Your answer goes to <strong>{{ asked.returns_to }}</strong>.</p>
+  {% if asked.on_this_computer %}<p><strong>That is a program on the computer you are at.</strong> Any program there can say that it is {{ asked.client_name }}.</p>{% endif %}
+  <p><strong>If you did not just connect an agent of yours, refuse.</strong></p>
+  {% include "admin/chat/mcpagent/answer.html" %}
+</form>
+{% else %}
+<p>Go back to the agent and start again from there.</p>
+{% endif %}
+{% endblock %}

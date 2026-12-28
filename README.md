@@ -94,6 +94,7 @@ with full access; an agent that is here is given it in the admin site (MCP agent
 
 An agent that can make web requests itself needs no token carried to it: it
 shows a code, and the admin approves it at `/admin/chat/mcpagent/pair/`.
+A Claude app signs in through the browser instead: the admin gives it the address, logs in and approves.
 What to give such an agent is [docs/ops/AGENTS.md](docs/ops/AGENTS.md).
 
 **Backups.** A job of the stack, `backup`, dumps the database every night

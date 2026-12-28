@@ -1,11 +1,15 @@
 """Another agent's conversation through the whole running stack, run inside the end-to-end stack's
 scheduler container (`python -m tests.e2e.mcp_agents_check`): a token is made, a message goes in by the
 door, the scheduler hears of it at once and answers it with the (fake) CLI,
-and the reply waits until the agent collects it. Then the admin's own agent asks for a reminder, which reaches Telegram, and an agent is paired, used, renewed and disconnected. MCP_AGENTS_CHECK_URL names another address."""
+and the reply waits until the agent collects it. Then the admin's own agent asks for a reminder, which reaches Telegram, an agent is paired, used, renewed and disconnected, another signs in the way a browser does, and the coding agent is asked for a component type. MCP_AGENTS_CHECK_URL names another address."""
+import base64
+import hashlib
 import json
 import os
+import re
 import time
 from io import StringIO
+from urllib.parse import parse_qs, urlsplit
 
 import django
 
@@ -16,9 +20,9 @@ import httpx  # noqa: E402
 from django.conf import settings  # noqa: E402
 from django.core.management import call_command  # noqa: E402
 
-from chat import pairing  # noqa: E402
+from chat import pairing, signin  # noqa: E402
 from chat.mcp_agents import LOOK_AGAIN_SEC, disconnect  # noqa: E402
-from chat.models import MCPAgent  # noqa: E402
+from chat.models import ComponentTypeRequest, MCPAgent  # noqa: E402
 from core.models import Focus  # noqa: E402
 from scheduler.jobs import SYNC_INTERVAL_SEC  # noqa: E402
 
@@ -55,6 +59,44 @@ def check_the_pairing() -> None:
     disconnect(agent)
     assert httpx.post(ADDRESS, json={}, headers={"Authorization": f"Bearer {renewed['access_token']}"}).status_code == 401
     print("mcp_agents: an agent was paired by a code, came in, renewed its token, and was disconnected")
+
+
+def check_the_sign_in() -> None:
+    """The way a client goes that knows the door's address alone. The admin's page itself, which reads what the
+    client publishes on the internet, is in the unit tests: here its answer is given for it."""
+    base = ADDRESS.removesuffix("/mcp")
+    turned_away = httpx.post(ADDRESS, json={})
+    document = re.search(r'resource_metadata="([^"]+)"', turned_away.headers["www-authenticate"])[1]
+    named = httpx.get(document).json()
+    assert named["resource"] == ADDRESS and named["authorization_servers"] == [base], named
+    told = httpx.get(f"{base}/.well-known/oauth-authorization-server").json()
+    assert told["issuer"] == base and told["client_id_metadata_document_supported"], told
+    verifier, back = "v" * 64, "https://client.example/back"
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    asked = signin.Asked("https://client.example/oauth", "Client", back, "state", challenge)
+    code = parse_qs(urlsplit(signin.approve(asked, None, "signed-in", "Signed in by the end-to-end test.")).query)["code"][0]
+    trade = {"grant_type": "authorization_code", "code": code, "client_id": asked.client_id, "redirect_uri": back,
+             "code_verifier": verifier, "resource": ADDRESS}
+    status, tokens = post("/oauth/token", **trade)
+    assert status == 200, tokens
+    assert call(tokens["access_token"], "read_messages")["messages"] == []
+    assert post("/oauth/token", **trade)[1]["error"] == "invalid_grant"
+    disconnect(MCPAgent.objects.get(name="signed-in"))
+    print("mcp_agents: an agent found the sign-in from the door's address alone, traded its code for a token, and came in")
+
+
+def check_the_coding_agent(token: str) -> None:
+    """The admin wants what no component type draws; the request is a row, and a message waits for the coding agent."""
+    coder = token_of("coder", about="The end-to-end test's coding agent.")
+    MCPAgent.objects.filter(name="coder").update(writes_component_types=True)
+    refused = answer_to(token, "Request calendar: What https://pages.example says.")
+    assert "looks like an address" in refused, refused
+    assert answer_to(token, "Request calendar: A month as a grid of days.") == "The type calendar was asked for."
+    assert ComponentTypeRequest.objects.get().name == "calendar"
+    [waiting] = call(coder, "read_messages")["messages"]
+    assert "Name: calendar" in waiting["text"] and "A month as a grid of days." in waiting["text"], waiting
+    disconnect(MCPAgent.objects.get(name="coder"))
+    print("mcp_agents: a component type was asked for, and the request waited for the coding agent at the door")
 
 
 def token_of(name: str, **options) -> str:
@@ -95,6 +137,7 @@ def check_the_admins_agent() -> None:
     assert answered["text"] == "I will remind you: Water the plants."
     print(f"mcp_agents: a reminder asked for through the admin's agent reached Telegram in {time.monotonic() - began:.1f} s")
     check_the_screen(token)
+    check_the_coding_agent(token)
     disconnect(MCPAgent.objects.get(name="own"))   # the scenarios after this one have no such agent
 
 
@@ -115,6 +158,7 @@ def main() -> None:
     print(f"mcp_agents: a message through {ADDRESS} was answered in {time.monotonic() - began:.1f} s and collected once")
     check_the_admins_agent()
     check_the_pairing()
+    check_the_sign_in()
 
 
 if __name__ == "__main__":

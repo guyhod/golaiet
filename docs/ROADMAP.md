@@ -194,6 +194,13 @@ Built in steps, each of which leaves a working system.
 4. A query in the session of an agent that does not speak for the admin returns nothing of the life trackers.
 5. A page of ten components on half a year of data is read in well under a second.
 
+**Step 7, a component type that is missing** (beside step 8). Exit test:
+1. An agent that can only sign in through a browser is given the door's address; the admin logs in and approves, and it reads a message that waits.
+2. What no type can draw is asked for in a conversation: a request is recorded, and a message waits for the coding agent.
+3. A request with an address or with code is refused, with the reason.
+4. The coding agent's session returns no tracker and no recorded row.
+5. Once, for real: Golaiet asks, the coding agent opens a pull request, and it is not merged by itself.
+
 Next: a policy that keeps foreign code out of the browser, a chart whose every option Golaiet sets, and the fixed screens as components.
 
 ## After Phase 5: the direction (not yet a phase)

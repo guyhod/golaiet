@@ -3,8 +3,10 @@ send_message and read_messages. The token in the Authorization header says
 which agent is speaking; without one that is known, nothing is served, not
 even the list of tools.
 
-Beside /mcp it answers the two addresses an agent is paired at
-(chat/pairing.py), which take no token since they are how one is got.
+Beside /mcp it answers the addresses an agent gets its token at, which take
+none: two for a pairing by a code (chat/pairing.py), and, when DOOR_URL says
+what the door is called from outside, the two documents that lead an agent to
+the sign-in through the browser (chat/signin.py).
 
 It is not the tool server (agent/management/commands/mcp_tools.py). That one
 gives Golaiet's own sessions the database, over a pipe; this one gives another
@@ -12,7 +14,6 @@ agent a conversation with Golaiet and nothing else.
 
 It runs no session and holds nothing between requests (stateless): a message
 becomes a row, and the scheduler answers it (chat/mcp_agents.py)."""
-import ipaddress
 from urllib.parse import parse_qsl
 
 import anyio.to_thread
@@ -28,7 +29,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import mcp_agents, pairing
+from . import callers, mcp_agents, pairing, signin
 from .models import MCPAgent
 
 LONGEST_FORM = 4096
@@ -104,12 +105,7 @@ def _answers_a_form(answer):
 
 
 def _address(request: Request) -> str:
-    # Cloudflare writes this header itself, over whatever the caller sent; the port is open to this machine alone.
-    said = request.headers.get("cf-connecting-ip", "")
-    try:
-        return str(ipaddress.ip_address(said))
-    except ValueError:
-        return request.client.host
+    return callers.address(request.headers.get("cf-connecting-ip", ""), request.client.host)
 
 
 def device_authorization(form: dict, address: str) -> dict:
@@ -120,23 +116,32 @@ def token(form: dict, address: str) -> dict:
     grant = form.get("grant_type")
     if grant == pairing.DEVICE_GRANT:
         return pairing.redeem(form.get("client_id", ""), form.get("device_code", ""))
+    if grant == "authorization_code":
+        return signin.redeem(form)
     if grant == "refresh_token":
         return pairing.renew(form.get("refresh_token", ""), form.get("scope", ""))
-    raise pairing.Refused("unsupported_grant_type" if grant else "invalid_request", f"grant_type is {pairing.DEVICE_GRANT} or refresh_token")
+    raise pairing.Refused("unsupported_grant_type" if grant else "invalid_request", f"grant_type is {pairing.DEVICE_GRANT}, authorization_code or refresh_token")
+
+
+async def authorization_server(request: Request) -> JSONResponse:
+    return JSONResponse(signin.metadata())
 
 
 def app():
     """The ASGI application, at /mcp."""
     server = MCPServer(
         "golaiet", instructions=INSTRUCTIONS, token_verifier=Tokens(),
-        # The package checks tokens only when it is also told who issues them. Nobody does over the network:
-        # The admin hands them out (manage.py add_mcp_agent) or approves a pairing, so the address is a name,
-        # and no sign-in through a browser is advertised.
-        auth=AuthSettings(issuer_url="https://golaiet.invalid", resource_server_url=None, required_scopes=[pairing.SCOPE]))
+        # With DOOR_URL set, a caller without a token is told where to sign in. Without it the package still
+        # wants the name of an issuer before it checks tokens, and no sign-in is advertised.
+        # validate_token_resource is off: the only tokens there are were issued here, for this door.
+        auth=AuthSettings(issuer_url=settings.DOOR_URL or "https://golaiet.invalid", required_scopes=[pairing.SCOPE],
+                          resource_server_url=signin.resource() if settings.DOOR_URL else None, validate_token_resource=False))
     server.add_tool(send_message)
     server.add_tool(read_messages)
     server.custom_route("/oauth/device_authorization", methods=["POST"])(_answers_a_form(device_authorization))
     server.custom_route("/oauth/token", methods=["POST"])(_answers_a_form(token))
+    if settings.DOOR_URL:
+        server.custom_route("/.well-known/oauth-authorization-server", methods=["GET"])(authorization_server)
     hosts = [name for host in settings.ALLOWED_HOSTS for name in (host, f"{host}:*")]
     return server.streamable_http_app(stateless_http=True, json_response=True,
                                       transport_security=TransportSecuritySettings(allowed_hosts=hosts))

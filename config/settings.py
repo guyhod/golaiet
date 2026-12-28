@@ -101,6 +101,10 @@ DUMP_TOKEN = os.getenv("DUMP_TOKEN", "")
 # tell Guy when the calls stop. Whoever holds it can keep that alarm quiet: it is never logged.
 HEARTBEAT_PING_URL = os.getenv("HEARTBEAT_PING_URL", "")
 
+# The HTTPS address other agents reach the door at (chat/door.py), with no path. Set, an agent can sign in
+# through the browser (chat/signin.py); empty, it is let in by a code or by a token made by hand.
+DOOR_URL = os.getenv("DOOR_URL", "").rstrip("/")
+
 # --- Telegram (the presence of both values is the switch; no separate flag) ---
 # Where the Bot API lives. The end-to-end stack points it at tests/e2e/fake_telegram.py.
 TELEGRAM_API_BASE = os.getenv("TELEGRAM_API_BASE", "https://api.telegram.org")

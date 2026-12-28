@@ -17,7 +17,6 @@ replaced at each renewal and ends when it was not used for 30 days. A refresh
 token that comes back after it was replaced is held by two, and nobody can tell
 which is the agent: the connection ends. The one exception is a repeat of the
 last renewal while nothing it gave was used, which is an answer lost on the way."""
-import ipaddress
 import logging
 import secrets
 from datetime import timedelta
@@ -27,7 +26,7 @@ from django.core.validators import slug_re
 from django.db import transaction
 from django.utils import timezone
 
-from . import mcp_agents
+from . import callers, mcp_agents
 from .models import MCPAgent, Pairing
 
 log = logging.getLogger(__name__)
@@ -56,10 +55,10 @@ class Refused(Exception):
         self.error, self.description, self.status = error, description, status
 
 
-def page() -> str:
-    """The admin's page, at the address the admin site is reached by from outside."""
+def page(name: str = "pair") -> str:
+    """A page of the admin's, at the address the admin site is reached by from outside."""
     outside = settings.CSRF_TRUSTED_ORIGINS
-    return f"{outside[0] if outside else 'http://localhost:8003'}/admin/chat/mcpagent/pair/"
+    return f"{outside[0] if outside else 'http://localhost:8003'}/admin/chat/mcpagent/{name}/"
 
 
 # ---------------- the agent's side ----------------
@@ -67,8 +66,8 @@ def page() -> str:
 def start(client_id: str, scope: str, address: str) -> dict:
     if not slug_re.match(client_id) or len(client_id) > 40:
         raise Refused("invalid_request", "client_id is the name the agent goes by: letters, digits, hyphens and underscores, 40 at most")
-    _check(scope)
-    address = _network(address)
+    check_scope(scope)
+    address = callers.network(address)
     now = timezone.now()
     Pairing.objects.filter(expires_at__lt=now - CODE_LASTS).delete()
     recent = Pairing.objects.filter(created_at__gt=now - CODE_LASTS)
@@ -80,12 +79,6 @@ def start(client_id: str, scope: str, address: str) -> dict:
                            interval_sec=POLL_SEC, expires_at=now + CODE_LASTS)
     return {"device_code": device_code, "user_code": f"{code[:4]}-{code[4:]}", "verification_uri": page(),
             "expires_in": int(CODE_LASTS.total_seconds()), "interval": POLL_SEC}
-
-
-def _network(address: str) -> str:
-    """The address, and of an IPv6 one its /64: whoever has one address of those has them all."""
-    known = ipaddress.ip_address(address)
-    return str(ipaddress.ip_network(f"{known}/64", strict=False).network_address) if known.version == 6 else str(known)
 
 
 def redeem(client_id: str, device_code: str) -> dict:
@@ -119,11 +112,11 @@ def _redeem(client_id: str, device_code: str) -> "dict | Refused":
     asked.delete()
     if not agent.enabled:
         return Refused("access_denied", "the agent was turned off")
-    return _hand_over(agent)
+    return hand_over(agent)
 
 
 def renew(refresh_token: str, scope: str = "") -> dict:
-    _check(scope)
+    check_scope(scope)
     with transaction.atomic():
         outcome = _renew(refresh_token)
     if isinstance(outcome, Refused):
@@ -145,14 +138,14 @@ def _renew(refresh_token: str) -> "dict | Refused":
             mcp_agents.disconnect(agent)
             return Refused("invalid_grant", "this refresh_token was replaced already, so the connection was ended: pair again")
         # What replaced it was never used, so the answer that carried it was lost on the way: the agent asks again.
-    return _hand_over(agent, family=refresh_token.partition(".")[0], replaced=given)
+    return hand_over(agent, family=refresh_token.partition(".")[0], replaced=given)
 
 
 def _family_hash(refresh_token: str) -> str:
     return mcp_agents.hash_of(refresh_token.partition(".")[0])
 
 
-def _hand_over(agent: MCPAgent, family: str | None = None, replaced: str | None = None) -> dict:
+def hand_over(agent: MCPAgent, family: str | None = None, replaced: str | None = None) -> dict:
     access, access_hash = mcp_agents.new_token()
     refresh = f"{family or secrets.token_urlsafe(16)}.{secrets.token_urlsafe(32)}"
     now = timezone.now()
@@ -162,7 +155,7 @@ def _hand_over(agent: MCPAgent, family: str | None = None, replaced: str | None 
             "refresh_token": refresh, "scope": SCOPE}
 
 
-def _check(scope: str) -> None:
+def check_scope(scope: str) -> None:
     if set(scope.split()) - {SCOPE}:
         raise Refused("invalid_scope", f"the only scope a pairing gives is {SCOPE}")
 
@@ -175,16 +168,22 @@ def waiting(user_code: str) -> Pairing | None:
     return Pairing.objects.filter(user_code=code, status=Pairing.Status.PENDING, expires_at__gt=timezone.now()).first()
 
 
+def let_in(agent: MCPAgent | None, name: str, about: str) -> MCPAgent:
+    """The agent the admin chose, turned on and with whatever it held until now ended, or a new one."""
+    if agent is None:
+        return mcp_agents.add(name, about=about)
+    agent.enabled = True
+    mcp_agents.set_tokens(agent)
+    return agent
+
+
 def approve(asked: Pairing, agent: MCPAgent | None, name: str, about: str) -> MCPAgent | None:
     """Let it in, as an agent that is here or as a new one. None when the request ran out or was answered meanwhile."""
     with transaction.atomic():
         still = Pairing.objects.select_for_update().filter(pk=asked.pk, status=Pairing.Status.PENDING, expires_at__gt=timezone.now()).first()
         if still is None:
             return None
-        if agent:
-            agent.enabled = True
-            mcp_agents.set_tokens(agent)
-        still.agent = agent or mcp_agents.add(name, about=about)
+        still.agent = let_in(agent, name, about)
         still.status = Pairing.Status.APPROVED
         still.save(update_fields=["agent", "status"])
         return still.agent
