@@ -141,10 +141,37 @@ def test_widgets_keep_their_order_when_one_is_put_between():
 @pytest.mark.django_db
 def test_the_screen_is_moved_to_the_board():
     topic()
-    assert tools.set_focus(board=True)["view"] == "board"
+    assert tools.set_focus(screen="board")["view"] == "board"
     assert Focus.current().tracker is None
-    with pytest.raises(ValueError, match="give one of them"):
-        tools.set_focus("rate", board=True)
+    tools.add_widget("w", "W", "list", ["rate"])
+    shown = tools.set_focus(widget="w")
+    assert (shown["view"], shown["view_params"]) == ("board", {"widget": "w"})
+    assert tools.set_focus()["view_params"] == {}
+
+
+@pytest.mark.django_db
+def test_a_focus_points_at_one_thing_inside_a_view():
+    rate, other = topic(), topic("other")
+    old = read(rate, 3.5, days_ago=90)
+    read(rate, 3.6), read(rate, 3.7)
+    Tracker.objects.create(slug="isr", title="Israel", kind="country_risk", view="globe", subject={"iso3": "ISR"}, brief="b")
+    assert tools.set_focus("rate", {"observation": old.pk})["view_params"] == {"observation": old.pk}
+    assert tools.set_focus("isr", {"lens": "security"})["view"] == "globe"
+    # The one pointed at is returned however old it is.
+    detail = Client().get(f"/api/trackers/rate?limit=1&including={old.pk}").json()
+    assert [row["id"] for row in detail["recent_observations"]][1:] == [old.pk]
+    assert len(Client().get(f"/api/trackers/other?including={old.pk}").json()["recent_observations"]) == 0
+
+    before = Focus.current().set_at
+    for arguments, refusal in (
+            ({"slug": "other", "view_params": {"observation": old.pk}}, "not an observation of other"),
+            ({"slug": "isr", "view_params": {"lens": "weather"}}, "lens must be one of"),
+            ({"slug": "rate", "view_params": {"station": "s"}}, "takes observation, not station"),
+            ({"slug": "rate", "screen": "board"}, "give one"), ({"view_params": {"lens": "security"}}, "give its slug"),
+            ({"widget": "nope"}, "no widget is named"), ({"screen": "wall"}, "screen must be one of")):
+        with pytest.raises(ValueError, match=refusal):
+            tools.set_focus(**arguments)
+    assert Focus.current().set_at == before
 
 
 # ---------------- what is drawn ----------------

@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Map as MapLibreMap, MapLayerMouseEvent } from "maplibre-gl";
 import type { Tracker, TrackerDetail } from "../api";
-import { arrowOf, formatWhen, hostOf } from "../api";
+import { arrowOf, formatWhen, hostOf, trackerPath } from "../api";
 import { usePolled } from "../polled";
 import { boundsOfCountry } from "./globe/countries";
+import { useScrolledTo } from "./Observations";
 import { countryState, HEAT_RANK, LEGEND, LENSES, lensRanks, TREND_LEGEND, type Lens } from "./country";
 import { createMap, fillLayerId, fitWorld, flyToCountry, paint, select, type ColourBy } from "./globe/createMap";
 
 const COLOUR_BY: [ColourBy, string][] = [["level", "hottest lens"], ["score", "peace score"], ["trend", "trend"]];
 
 /** The globe painted by every country tracker's level, with the record of the country picked on it, by a
- *  click or by the screen, beside it. */
-export function Globe({ shown, onShow }: { shown: string | null; onShow: (slug: string | null) => void }) {
+ *  click or by the screen, beside it. params: the lens or the source a focus points at in that record. */
+export function Globe({ shown, params, onShow }: { shown: string | null; params: Record<string, unknown>; onShow: (slug: string | null) => void }) {
   const polledTrackers = usePolled<Tracker[]>("/api/trackers");
   const countries = useMemo(() => (polledTrackers.data ?? []).filter((tracker) => tracker.kind === "country_risk"), [polledTrackers.data]);
   // The drawer lists sources; the desk's digests have none and belong to the News screen.
-  const polledDetail = usePolled<TrackerDetail>(shown ? `/api/trackers/${shown}?limit=100&sourced=true` : null);
+  const polledDetail = usePolled<TrackerDetail>(shown ? trackerPath(shown, "limit=100&sourced=true", params) : null);
   const detail = polledDetail.data;
   const error = polledDetail.error ?? polledTrackers.error;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -73,6 +74,12 @@ export function Globe({ shown, onShow }: { shown: string | null; onShow: (slug: 
     const bounds = boundsOfCountry(numeric);
     if (bounds) flyToCountry(map, bounds);
   }, [map, detail]);
+
+  // The globe is coloured by the lens in question, so the country is seen beside the others on it.
+  useEffect(() => {
+    if (typeof params.lens === "string") setColourBy(`lens:${params.lens}`);
+  }, [params]);
+  const source = useScrolledTo<HTMLLIElement>(detail ? params.observation : null);
 
   const state = detail ? countryState(detail) : undefined;
 
@@ -149,14 +156,14 @@ export function Globe({ shown, onShow }: { shown: string | null; onShow: (slug: 
             <section>
               <span className="section-label">Lenses</span>
               {state.lenses
-                ? LENSES.map(([key, word]) => state.lenses![key] && <LensCard key={key} word={word} lens={state.lenses![key]} />)
+                ? LENSES.map(([key, word]) => state.lenses![key] && <LensCard key={`${key}:${params.lens === key}`} word={word} lens={state.lenses![key]} shown={params.lens === key} />)
                 : <p className="muted">Judged before the lenses; the next run fills them.</p>}
             </section>
             <section>
               <span className="section-label">Sources · {detail.recent_observations.length}</span>
               <ul className="sources">
                 {detail.recent_observations.map((observation) => (
-                  <li key={observation.id}>
+                  <li key={observation.id} ref={observation.id === params.observation ? source : undefined} aria-current={observation.id === params.observation || undefined}>
                     <a href={observation.source_url} target="_blank" rel="noreferrer">{String(observation.payload.title ?? hostOf(observation.source_url))}</a>
                     <span className="muted small"> {hostOf(observation.source_url)} · {formatWhen(observation.observed_at)}</span>
                   </li>
@@ -170,10 +177,11 @@ export function Globe({ shown, onShow }: { shown: string | null; onShow: (slug: 
   );
 }
 
-function LensCard({ word, lens }: { word: string; lens: Lens }) {
-  const [open, setOpen] = useState(false);
+function LensCard({ word, lens, shown }: { word: string; lens: Lens; shown: boolean }) {
+  const [open, setOpen] = useState(shown);
+  const card = useScrolledTo<HTMLElement>(shown || null);
   return (
-    <article className={`lens lvl-${HEAT_RANK[lens.heat] ?? -1}`}>
+    <article ref={card} aria-current={shown || undefined} className={`lens lvl-${HEAT_RANK[lens.heat] ?? -1}`}>
       <button className="lens-title" onClick={() => setOpen(!open)}>{word}</button>
       <div className="small">
         <span className="level">{lens.heat}</span>

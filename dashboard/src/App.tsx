@@ -23,7 +23,7 @@ export type Open = { slug: string; view: string; params: Record<string, unknown>
 type Screen = "globe" | "board" | "stocks" | "news" | "life" | "list";
 const SCREENS: [Screen, string][] = [["globe", "Globe"], ["board", "Board"], ["stocks", "Stocks"], ["news", "News"], ["life", "Life"], ["list", "List"]];
 const LIFE_VIEW = "campaign_map";
-const BOARD_VIEW = "board";
+const isScreen = (view: string): view is Screen => SCREENS.some(([choice]) => choice === view);
 const WALL = window.location.pathname.replace(/\/$/, "") === "/life";
 
 const ALERT_BANNER_HOURS = 24;
@@ -41,6 +41,8 @@ export function App() {
   const [open, setOpen] = useState<Open>(null);
   const [screen, setScreen] = useState<Screen>(WALL ? "life" : "globe");
   const [picked, setPicked] = useState<string | null>(null);
+  const [inCountry, setInCountry] = useState<Record<string, unknown>>({});   // what a focus points at in the country's record
+  const [widget, setWidget] = useState<string | null>(null);
   const [pushedLife, setPushedLife] = useState<Pushed | null>(null);
 
   const show = (slug: string | null, view: string, params: Record<string, unknown>) => {
@@ -49,9 +51,12 @@ export function App() {
     } else if (slug && view === "globe") {
       setScreen("globe");
       setPicked(slug);
+      setInCountry(params);
       setOpen(null);
+      setWidget(null);
     } else {
       setOpen(slug ? { slug, view, params } : null);
+      setWidget(null);
       if (!slug) setPicked(null);
     }
   };
@@ -66,10 +71,12 @@ export function App() {
           setScreen("life");
           setPushedLife({ slug: pushed.tracker, params: pushed.view_params, at: pushed.set_at });
           setOpen(null);
-        } else if (pushed.view === BOARD_VIEW) {
+        } else if (!pushed.tracker && isScreen(pushed.view)) {
           if (WALL || !firstTime(pushed.set_at)) return;
-          setScreen("board");
+          setScreen(pushed.view);
+          setPushedLife(null);
           setOpen(null);
+          setWidget(typeof pushed.view_params.widget === "string" ? pushed.view_params.widget : null);
         } else {
           show(pushed.tracker, pushed.view, pushed.view_params);
         }
@@ -119,7 +126,7 @@ export function App() {
           {refreshedAt ? ` · screen ${formatWhen(refreshedAt.toISOString())}` : ""}
         </span>
         <a className="admin-link muted" href="/admin/">Admin</a>
-        {focus?.note && open && <span className="note">{focus.note}</span>}
+        {focus?.note && (open || widget) && <span className="note">{focus.note}</span>}
       </header>
 
       {banners}
@@ -130,9 +137,9 @@ export function App() {
       )}
 
       {screen === "globe" ? (
-        <main className="full"><Globe shown={picked} onShow={setPicked} /></main>
+        <main className="full"><Globe shown={picked} params={inCountry} onShow={(slug) => { setPicked(slug); setInCountry({}); }} /></main>
       ) : screen === "board" ? (
-        <main><Board key={focus?.set_at} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
+        <main><Board key={focus?.set_at} shown={widget} onShow={setWidget} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
       ) : screen === "stocks" ? (
         <main><Stocks trackers={trackers} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>
       ) : screen === "news" ? (

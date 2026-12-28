@@ -385,17 +385,43 @@ def raise_alert(slug: str, level: str, text: str) -> dict:
     return dict(_alert_dict(alert), duplicate=False)
 
 
-def set_focus(slug: str | None = None, view_params: dict | None = None, note: str = "", board: bool = False) -> dict:
-    """Move the dashboard. slug: show this tracker in its own view; omit it to return to the overview of
-    every tracker. board: true, without a slug, shows the board of widgets. view_params: parameters of that view, if it takes any (a campaign: {"station": id} opens
-    that station). note: one short line shown on screen with it, e.g. what Guy asked."""
-    if board and slug:
-        raise ValueError("board shows the widgets and slug shows one tracker: give one of them")
-    focus = Focus.current()
+def _view_params(tracker: Tracker, params: dict) -> dict:
+    """What a focus points at inside the tracker's view, checked: a name the screen does not know would show nothing."""
+    kind_module = kinds.get(tracker.kind)
+    unknown = set(params) - set(kind_module.VIEW_PARAMS)
+    if unknown:
+        raise ValueError(f"the view of a {tracker.kind} takes {', '.join(kind_module.VIEW_PARAMS) or 'no parameters'}, not {', '.join(sorted(unknown))}")
+    if "lens" in params and params["lens"] not in kind_module.LENSES:
+        raise ValueError(f"lens must be one of {', '.join(kind_module.LENSES)}")
+    if "observation" in params and not tracker.observations.filter(pk=params["observation"]).exists():
+        raise ValueError(f"{params['observation']} is not an observation of {tracker.slug}")
+    return params
+
+
+def set_focus(slug: str | None = None, view_params: dict | None = None, note: str = "", widget: str | None = None,
+              screen: str | None = None) -> dict:
+    """Move the dashboard; every open one changes at once. Name the most exact thing the question is about, one of:
+    slug: this tracker in its own view, and in view_params the thing inside it: {"observation": id} one finding of a
+    topic, a stock or a country, {"lens": name} one lens of a country (security, antisemitism...), {"station": id}
+    one station of a campaign.
+    widget: this widget of the board, enlarged.
+    screen: a whole screen: board (the widgets), stocks, news, life, globe or list.
+    None of them: back to the overview. note: one short line shown on screen with it, e.g. what Guy asked."""
+    if sum(map(bool, (slug, widget, screen))) > 1:
+        raise ValueError("slug, widget and screen are three different things to show: give one")
+    if view_params and not slug:
+        raise ValueError("view_params point inside a tracker's view: give its slug")
+    if screen and screen not in Focus.SCREENS:
+        raise ValueError(f"screen must be one of {', '.join(Focus.SCREENS)}")
     tracker = _trackers().get(slug=slug) if slug else None
+    focus = Focus.current()
     focus.tracker = tracker
-    focus.view = tracker.view if tracker else Focus.BOARD if board else Focus.OVERVIEW
-    focus.view_params = view_params or {}
+    if tracker:
+        focus.view, focus.view_params = tracker.view, _view_params(tracker, view_params or {})
+    elif widget:
+        focus.view, focus.view_params = Focus.BOARD, {"widget": _widget(widget).slug}
+    else:
+        focus.view, focus.view_params = screen or Focus.OVERVIEW, {}
     focus.note = note.strip()
     focus.set_by_message_id = _message_id()
     focus.save()

@@ -33,7 +33,7 @@ from .models import MCPAgent
 
 LONGEST_FORM = 4096
 
-INSTRUCTIONS = """Golaiet is a tracking agent: it follows subjects, countries and stocks for its admin and records what it finds. You talk with it in messages, in a conversation of your own that it remembers. send_message wakes it, and its answer takes from a few seconds to a few minutes. read_messages hands you every message that waits for you: its answers, and what it wrote to you on its own. Nothing calls you when it writes, so look from time to time."""
+INSTRUCTIONS = """Golaiet is a tracking agent: it follows subjects, countries and stocks for its admin and records what it finds. You talk with it in messages, in a conversation of your own that it remembers. send_message wakes it, and its answer takes from a few seconds to a few minutes. read_messages hands you every message that waits for you: its answers, and what it wrote to you on its own. Nothing calls you when it writes, so look from time to time. When you speak for the admin you can also ask it to show him something on his dashboard, and the screen changes by itself: say what he asked about, as exactly as he did."""
 
 
 class Tokens(TokenVerifier):

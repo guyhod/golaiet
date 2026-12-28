@@ -13,7 +13,10 @@ The admin may give one agent full access. Its addresses, tokens and tools stay
 the same. What it passes on as the admin's word then counts as that, so it says
 which words are the admin's and which are its own, and passes on nothing it
 read elsewhere as theirs. Alerts and the brief wait in `read_messages`, and
-nothing calls it when they arrive: it looks on a schedule.
+nothing calls it when they arrive: it looks on a schedule. It can also ask
+Golaiet to show the admin something ("Show him the dollar widget on the
+dashboard"), and to add or change trackers and widgets: every open dashboard
+changes by itself.
 
 The flow is OAuth 2.0's device authorization grant (RFC 8628). Both addresses
 take a form (`application/x-www-form-urlencoded`) and answer JSON. An error is

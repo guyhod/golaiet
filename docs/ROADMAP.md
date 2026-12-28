@@ -176,6 +176,15 @@ Exit test:
 
 Not in it: a message pushed to the agent (it collects).
 
+## Beside the phases: the board (2026-12-28)
+
+Exit test:
+1. "Add a widget with the dollar rate" creates a topic with a reading and a widget; the first run fills it, and each later run adds a point.
+2. "Add a chart of my stocks" is on the board within a few seconds, with its history.
+3. The admin asks his agent to show one of them, and the open dashboard changes by itself.
+
+Not in it: a widget whose form is not one of the five, and widgets of life trackers.
+
 ## After Phase 5: the direction (not yet a phase)
 
 Guy's direction, stated 2026-11-11: conversations in Telegram will be many

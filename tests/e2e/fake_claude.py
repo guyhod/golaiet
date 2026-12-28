@@ -8,6 +8,9 @@ same thing every time.
     Track <TICKER>, good below <price>    create_tracker (stock kind)
     Track <title> [hourly|daily|weekly]   create_tracker (topic kind)
     Show me <title>                       set_focus on that tracker
+    Show widget <title>                   set_focus on that widget
+    Show screen <name>                    set_focus on that screen
+    Show latest <title>                   record_observation, then set_focus on it inside the tracker's view
     Show everything                       set_focus with no tracker
     Follow <title> in <unit>: <number>    create_tracker (topic kind with a reading), then its first reading
     Widget <title>: <kind> of <tracker>   add_widget, then set_focus on the board
@@ -79,6 +82,15 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
                                   "cadence": cadence}, f"Tracking {title} {cadence}."
     if head == "show everything":
         return "set_focus", {}, "Showing everything."
+    if head == "show widget":
+        title = " ".join(words[2:])
+        return "set_focus", {"widget": slug_of(title)}, f"{title} is on screen."
+    if head == "show screen":
+        return "set_focus", {"screen": words[2]}, f"The {words[2]} is on screen."
+    if head == "show latest":
+        title = " ".join(words[2:])
+        return [("record_observation", {"slug": slug_of(title), "observed_at": sent_day, "source_url": "", "summary": f"The latest on {title}."}),
+                ("set_focus", {"slug": slug_of(title), "view_params": {"observation": PREVIOUS_ID}})], f"The latest on {title} is on screen."
     if head == "show me":
         title = " ".join(words[2:])
         return "set_focus", {"slug": slug_of(title)}, f"{title} is on screen."
@@ -95,7 +107,7 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
         title, _, rest = " ".join(words[1:]).partition(": ")
         kind, _, tracker = rest.partition(" of ")
         return [("add_widget", {"slug": slug_of(title), "title": title, "kind": kind, "trackers": [slug_of(tracker)]}),
-                ("set_focus", {"board": True})], f"{title} is on the board."
+                ("set_focus", {"screen": "board"})], f"{title} is on the board."
     if head == "remove widget":
         title = " ".join(words[2:])
         return "remove_widget", {"slug": slug_of(title)}, f"{title} is off the board."

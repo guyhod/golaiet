@@ -14,6 +14,8 @@ async function say(text: string): Promise<string> {
   return (await outbound())[before].text;
 }
 
+test.describe.configure({ mode: "serial" });
+
 test("a widget asked for in chat is drawn on the board, and removed from it", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("tab", { name: "Globe" })).toHaveAttribute("aria-selected", "true");
@@ -30,4 +32,15 @@ test("a widget asked for in chat is drawn on the board, and removed from it", as
   expect(await say("Remove widget Copper line")).toBe("Copper line is off the board.");
   await expect(page.getByRole("region", { name: "Copper line" })).toHaveCount(0, { timeout: 30_000 });
   await expect(widget).toBeVisible();
+});
+
+test("the screen moves by itself to one widget, then to one finding inside a tracker", async ({ page }) => {
+  await page.goto("/");
+  expect(await say("Show widget Copper now")).toBe("Copper now is on screen.");
+  await expect(page.getByRole("dialog")).toContainText("4.25");
+  expect(await say("Show latest Copper price")).toBe("The latest on Copper price is on screen.");
+  await expect(page.getByRole("dialog").locator("[aria-current=true]")).toContainText("The latest on Copper price.");
+  // The next files start from a screen that nothing was pushed to.
+  expect(await say("Show everything")).toBe("Showing everything.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

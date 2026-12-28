@@ -135,6 +135,9 @@ main.full > .globe { flex: 1; height: auto; min-height: 0; }
 .when { color: var(--muted); white-space: nowrap; }
 .chip { display: inline-block; margin-left: 0.6rem; padding: 0 0.45rem; border: 1px solid var(--line); border-radius: 0.3rem; }
 
+/* What a focus from a conversation points at inside a view. */
+.observations li[aria-current], .sources li[aria-current], .lens[aria-current] { outline: 2px solid var(--text); outline-offset: 0.3rem; border-radius: 0.3rem; }
+
 /* Level colour by rank; -1 is a tracker nobody has judged yet. Tiles use the
    four-step scale; the globe's legend and lens cards use the five heats. */
 .lvl--1 { --level-colour: var(--lvl-none); --heat-colour: var(--heat-none); }
@@ -171,6 +174,11 @@ main:has(> .board) { overflow-y: auto; }
           display: flex; flex-direction: column; gap: 0.6rem; }
 @media (min-width: 60rem) { .widget.wide { grid-column: span 2; } }
 .widget h2 { font-size: 1.1rem; }
+.widget h2 button { text-align: start; font-weight: inherit; }
+/* One widget over the board, large enough to read across the room. */
+.widget.enlarged { border: 0; padding: 0; background: none; gap: 1.2rem; font-size: 1.2rem; }
+.widget.enlarged .headline .figure { font-size: 7rem; }
+.widget.enlarged .chart { height: 55vh; }
 .widget .headline { display: block; }
 .widget .headline .figure { font-size: 3rem; font-weight: 600; line-height: 1.1; }
 .widget .chart { flex: none; height: 14rem; min-height: 0; }

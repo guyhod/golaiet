@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { PricePoint, TrackerDetail } from "../api";
-import { formatWhen } from "../api";
+import { formatWhen, trackerPath } from "../api";
 import { usePolled } from "../polled";
 import { Chart, echarts, paletteOf } from "../chart";
 import { LineChart } from "echarts/charts";
@@ -13,8 +13,8 @@ echarts.use([LineChart]);
 const DAYS = 30;
 
 /** A stock: the price line against the good-below line, the current level, and the news filed against the thesis. */
-export function Price({ slug, onClose }: ViewProps) {
-  const polledDetail = usePolled<TrackerDetail>(`/api/trackers/${slug}?sourced=true&limit=50`);
+export function Price({ slug, params, onClose }: ViewProps) {
+  const polledDetail = usePolled<TrackerDetail>(trackerPath(slug, "sourced=true&limit=50", params));
   const polledPoints = usePolled<PricePoint[]>(`/api/trackers/${slug}/prices?days=${DAYS}`);
   const detail = polledDetail.data, points = polledPoints.data;
   const error = polledDetail.error ?? polledPoints.error;
@@ -57,7 +57,7 @@ export function Price({ slug, onClose }: ViewProps) {
           </section>
         )}
         <span className="section-label">News</span>
-        <Observations observations={detail.recent_observations} empty="No news filed yet; the daily session files what bears on the thesis." />
+        <Observations observations={detail.recent_observations} shownId={params.observation} empty="No news filed yet; the daily session files what bears on the thesis." />
       </aside>
     </div>
   );

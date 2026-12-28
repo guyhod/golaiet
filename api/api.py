@@ -77,17 +77,21 @@ def trackers(request):
 
 
 @api.get("/trackers/{slug}")
-def tracker_detail(request, slug: str, limit: int = 50, sourced: bool = False, assessments: int = 10):
+def tracker_detail(request, slug: str, limit: int = 50, sourced: bool = False, assessments: int = 10,
+                   including: int | None = None):
     """limit counts observations and `assessments` counts assessments: a
     country's assessment is its whole record, so a screen that wants many
     observations must not pull as many of those. sourced=true keeps only
     observations with a URL: a stock's news without its ticks, which the
-    price view takes from /prices instead."""
+    price view takes from /prices instead. including names one observation
+    that is returned whatever its age: the one a focus points at."""
     tracker = get_object_or_404(Tracker, slug=slug)
     recent = tracker.observations.order_by("-observed_at")
     if sourced:
         recent = recent.exclude(source_url="")
-    recent = recent[:max(1, min(limit, 500))]
+    recent = list(recent[:max(1, min(limit, 500))])
+    if including and including not in [observation.pk for observation in recent]:
+        recent += tracker.observations.filter(pk=including)
     judged = tracker.assessments.prefetch_related("evidence").order_by("-at")[:max(1, min(assessments, 500))]
     return dict(_tracker(tracker), brief=tracker.brief,
                 recent_assessments=[_assessment(assessment) for assessment in judged],

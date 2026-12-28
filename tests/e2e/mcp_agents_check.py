@@ -17,6 +17,8 @@ from django.core.management import call_command  # noqa: E402
 
 from chat import pairing  # noqa: E402
 from chat.mcp_agents import LOOK_AGAIN_SEC, disconnect  # noqa: E402
+from chat.models import MCPAgent  # noqa: E402
+from core.models import Focus  # noqa: E402
 
 ADDRESS = os.environ.get("MCP_AGENTS_CHECK_URL", "http://door:8004/mcp")
 
@@ -53,11 +55,36 @@ def check_the_pairing() -> None:
     print("mcp_agents: an agent was paired by a code, came in, renewed its token, and was disconnected")
 
 
+def token_of(name: str, **options) -> str:
+    printed = StringIO()
+    call_command("add_mcp_agent", name, stdout=printed, **options)
+    return printed.getvalue().strip()
+
+
+def answer_to(token: str, text: str) -> str:
+    call(token, "send_message", text=text)
+    began = time.monotonic()
+    while time.monotonic() - began < 30:
+        if messages := call(token, "read_messages")["messages"]:
+            return messages[0]["text"]
+        time.sleep(0.5)
+    raise AssertionError(f"no answer to {text!r}")
+
+
+def check_the_screen() -> None:
+    """The admin asks his agent, the agent asks Golaiet to show it, and the dashboard's focus moves."""
+    token = token_of("speaker", about="Speaks for the admin.", speaks_for_admin=True)
+    assert answer_to(token, "Show screen board") == "The board is on screen."
+    assert Focus.current().view == "board"
+    assert answer_to(token, "Show everything") == "Showing everything."
+    assert Focus.current().view == "overview"
+    MCPAgent.objects.filter(name="speaker").update(enabled=False)
+    print("mcp_agents: the agent that speaks for the admin moved the dashboard")
+
+
 def main() -> None:
     assert httpx.post(ADDRESS, json={}).status_code == 401, "the door asks for a token"
-    printed = StringIO()
-    call_command("add_mcp_agent", "robot", about="The end-to-end test's robot.", stdout=printed)
-    token = printed.getvalue().strip()
+    token = token_of("robot", about="The end-to-end test's robot.")
     sent = call(token, "send_message", text="Hello")
     began = time.monotonic()
     assert sent["golaiet_is_running"] is True
@@ -71,6 +98,7 @@ def main() -> None:
     assert call(token, "read_messages")["messages"] == []
     print(f"mcp_agents: a message through {ADDRESS} was answered in {time.monotonic() - began:.1f} s and collected once")
     check_the_pairing()
+    check_the_screen()
 
 
 if __name__ == "__main__":

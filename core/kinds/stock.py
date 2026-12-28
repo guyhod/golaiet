@@ -16,6 +16,7 @@ import re
 from core.kinds import level_change_alert, validate
 
 VIEW = "price"
+VIEW_PARAMS = ("observation",)
 LEVELS = ("watch", "opportunity")
 
 SUBJECT_SCHEMA = {"ticker": (str, True), "good_below": (float, True)}

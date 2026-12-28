@@ -6,6 +6,7 @@ from django.utils import timezone
 from core.kinds import level_change_alert, validate
 
 VIEW = "feed"
+VIEW_PARAMS = ("observation",)
 
 # Coolest first. The dashboard orders tiles by position in this tuple.
 LEVELS = ("quiet", "watch", "elevated", "critical")

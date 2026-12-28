@@ -118,9 +118,21 @@ address · status (pending, approved, denied) · agent FK (who it was approved
 as) · interval_sec, polled_at (how often it may ask) · expires_at. Gone once
 the agent has its token.
 
+### widget
+One panel of the board. slug · title · kind (number, line, bars, levels, list) ·
+trackers (M2M) · options JSON (measure, days, limit, as the kind takes them) ·
+wide · position · created_by_message FK. It holds no figure: `core/widgets.py`
+says what each kind takes and reads what it draws from the trackers' rows. The
+numbers a tracker offers are its kind's (`measures`): a stock's price, a
+country's peace score, a topic's score, and a topic's **reading**, one number
+named in its subject that every collect run reads again, usually off the same
+page. Life trackers have their own screen and are refused.
+
 ### focus  (singleton)
 tracker FK (nullable) · view · view_params JSON · set_at · set_by_message
-FK · note. Null tracker means overview.
+FK · note. Null tracker means the overview, a whole screen (view is its name),
+or one widget (view `board`, view_params `{"widget": slug}`). With a tracker,
+view_params points inside its view, at what the kind's `VIEW_PARAMS` allows.
 
 ## 4. Flows
 
@@ -193,7 +205,8 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `record_observation(slug, observed_at, source_url, summary, payload)` | validated by kind; duplicate URL is a no-op |
 | `record_assessment(slug, state, reason, evidence_ids)` | append-only; applies the kind's alert rule and, where the kind has one, its evidence rule (a campaign change cites an observation of what Guy said) |
 | `raise_alert(slug, level, text)` | for judgment-based alerts outside the level rule; returns the open alert at the same level |
-| `set_focus(slug?, view_params?, note?)` | no slug clears to the overview |
+| `set_focus(slug?, view_params?, note?, widget?, screen?)` | a tracker (and one observation, lens or station in it), a widget enlarged, or a screen; nothing clears to the overview. What does not exist is refused |
+| `list_widgets()`, `add_widget(…)`, `update_widget(slug, …)`, `remove_widget(slug)` | the board; removing a widget leaves its trackers as they are |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
 | `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations |
 | `add_note(slug, text)` | appends one dated line to the lane's own file in the vault, when Guy asks for a note; the only write outside the database |
@@ -370,6 +383,7 @@ that, and the scheduler bounds parallelism anyway.
 - Overview (no focus): tiles of all active trackers by latest level, hottest first (`level_rank` from the API, so the app knows no kind's levels). Click a tile: local drill-down into its view. Life trackers (`practice`, `campaign`) are left out of it: they have their own screen.
 - Life: `campaign_map` is a screen, not a module. It draws `GET /api/life` in one read (pulse row, burning, focus, the week ahead, the map, next actions, what passed); a click opens a drawer whose History is the tracker's observations from `GET /api/trackers/{slug}`. At `/life` the app is the wall: that screen alone, no bar, the stale banner kept; a focus pushed about another kind is ignored there, and a drawer a push opened closes by itself.
 - Focus event (`/api/focus/stream`, one event per change, reconnects by itself): switch to the tracker's view with the pushed parameters, or back to the overview. Data refreshes once a minute; focus is immediate.
+- Board (`GET /api/widgets`): the widgets in their order, read every 15 s and at once after a focus. A title enlarges its widget, and so does a focus; a tracker's name opens the tracker.
 - Geometry ships with the app; no network at render time (conflict map rule, keeps a static export possible).
 
 ## 8. Deployment

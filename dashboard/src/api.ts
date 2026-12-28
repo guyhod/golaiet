@@ -86,6 +86,11 @@ export async function getJson<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+/** A tracker's address, with the observation a focus points at returned whatever its age. */
+export function trackerPath(slug: string, query: string, params: Record<string, unknown>): string {
+  return `/api/trackers/${slug}?${query}${typeof params.observation === "number" ? `&including=${params.observation}` : ""}`;
+}
+
 /** Hold the focus stream open; the browser's EventSource reconnects on its own. */
 export function watchFocus(onFocus: (focus: Focus) => void): () => void {
   const source = new EventSource("/api/focus/stream");

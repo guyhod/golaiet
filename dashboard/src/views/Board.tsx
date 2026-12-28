@@ -3,6 +3,7 @@ import { BarChart, LineChart } from "echarts/charts";
 import type { Series, Widget } from "../api";
 import { formatDay, formatWhen, hostOf } from "../api";
 import { Chart, echarts, paletteOf, seriesColours } from "../chart";
+import { Module } from "../Module";
 import { usePolled } from "../polled";
 import { barsHeight, barsOption, changeOf, lineOption, written } from "./board/option";
 
@@ -14,28 +15,45 @@ const REFRESH_MS = 15_000;
 type OnOpen = (tracker: { slug: string; view: string }) => void;
 type BodyProps = { widget: Widget; open: (slug: string) => void };
 
-/** The widgets asked for in a conversation, in their order. A click on a tracker's name or figure opens the tracker. */
-export function Board({ onOpen }: { onOpen: OnOpen }) {
+/** The widgets asked for in a conversation, in their order. A click on a tracker's name or figure opens the tracker,
+ *  and one on a widget's title enlarges the widget; so does a focus from a conversation (`shown`). */
+export function Board({ shown, onShow, onOpen }: { shown: string | null; onShow: (slug: string | null) => void; onOpen: OnOpen }) {
   const { data: widgets, error } = usePolled<Widget[]>("/api/widgets", REFRESH_MS);
   if (!widgets) return <p className="empty">{error ? `Cannot load the board: ${error}` : "Loading the board…"}</p>;
   if (!widgets.length) return <p className="empty">No widgets yet. Ask Golaiet for one, for example “add a widget with the dollar rate”.</p>;
+  const enlarged = widgets.find((widget) => widget.slug === shown);
   return (
-    <div className="board">
-      {widgets.map((widget) => {
-        const Body = BODIES[widget.kind];
-        const open = (slug: string) => {
-          const tracker = widget.trackers.find((candidate) => candidate.slug === slug);
-          if (tracker) onOpen(tracker);
-        };
-        return (
+    <>
+      <div className="board">
+        {widgets.map((widget) => (
           <section key={widget.slug} className={widget.wide ? "widget wide" : "widget"} aria-label={widget.title}>
-            <h2 dir="auto">{widget.title}</h2>
-            <Body widget={widget} open={open} />
+            <h2 dir="auto"><button onClick={() => onShow(widget.slug)}>{widget.title}</button></h2>
+            <Body widget={widget} onOpen={onOpen} />
           </section>
-        );
-      })}
-    </div>
+        ))}
+      </div>
+      {enlarged && (
+        <Module wide={false} onClose={() => onShow(null)}>
+          <div className="widget enlarged">
+            <div className="feed-head">
+              <h1 dir="auto">{enlarged.title}</h1>
+              <button className="close" onClick={() => onShow(null)} aria-label="close">×</button>
+            </div>
+            <Body widget={enlarged} onOpen={onOpen} />
+          </div>
+        </Module>
+      )}
+    </>
   );
+}
+
+function Body({ widget, onOpen }: { widget: Widget; onOpen: OnOpen }) {
+  const Drawn = BODIES[widget.kind];
+  const open = (slug: string) => {
+    const tracker = widget.trackers.find((candidate) => candidate.slug === slug);
+    if (tracker) onOpen(tracker);
+  };
+  return <Drawn widget={widget} open={open} />;
 }
 
 const Nothing = () => <p className="muted small">Nothing recorded yet. It fills after the tracker's next run.</p>;

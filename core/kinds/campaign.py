@@ -16,6 +16,7 @@ import copy
 from core.kinds import iso_day, validate
 
 VIEW = "campaign_map"
+VIEW_PARAMS = ("station",)
 LEVELS = ("steady", "focus", "burning")
 STATES = ("passed", "current", "ahead", "proposed", "decision", "ref")
 LAYOUTS = ("wide", "card")

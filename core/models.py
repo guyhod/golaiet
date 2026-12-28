@@ -175,12 +175,15 @@ class Widget(models.Model):
 
 class Focus(models.Model):
     """What the dashboard shows right now: one row. A null tracker is the
-    overview of every tracker; otherwise the tracker's own view. Written by
+    overview of every tracker, or one of the screens, or one widget (view board,
+    view_params {"widget": slug}); otherwise the tracker's own view. Written by
     set_focus from a conversation, read by GET /api/focus and its stream."""
 
     SINGLETON_PK = 1
     OVERVIEW = "overview"
-    BOARD = "board"      # the board of widgets; like the overview, about no one tracker
+    BOARD = "board"
+    # The screens a focus can name without a tracker: the dashboard's tabs (App.tsx), change both together.
+    SCREENS = ("globe", BOARD, "stocks", "news", "life", "list")
 
     tracker = models.ForeignKey(Tracker, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     view = models.CharField(max_length=30, default=OVERVIEW)

@@ -18,6 +18,7 @@ from django.utils import timezone
 from core.kinds import level_change_alert, validate
 
 VIEW = "globe"
+VIEW_PARAMS = ("lens", "observation")
 
 # Coolest first. calm is a lens with nothing of its kind in the last year.
 LEVELS = ("calm", "dormant", "cold", "warm", "hot")
