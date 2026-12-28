@@ -1,4 +1,4 @@
-"""The twenty-four functions the agent may call. Registered as MCP
+"""The twenty-six functions the agent may call. Registered as MCP
 tools by `manage.py mcp_tools`; name, docstring and type hints become the tool
 name, description and schema the model sees. Each call is one short unit of
 ORM work; provenance (which run, which message) comes from the environment the
@@ -19,6 +19,8 @@ from django.utils import timezone
 from chat import mcp_agents
 from chat.models import Message, MCPAgent
 from core import components, kinds, life, pages
+from core import query as queries
+from core import source as sources
 from core.kinds import practice
 from core.models import Alert, Assessment, Component, Focus, Observation, Page, Tracker
 from scheduler import crontab
@@ -26,6 +28,9 @@ from scheduler.models import Job, JobRun
 
 
 PAGE_TITLE_LENGTH, COMPONENT_TITLE_LENGTH = 60, 120
+# How much of a component's written values a listing repeats, and how many rows run_query hands back: a tool
+# result has a ceiling (25,000 tokens).
+SHOWN_WRITTEN_ROWS, SHOWN_QUERY_ROWS = 10, 50
 
 
 def _run_id() -> int | None:
@@ -430,7 +435,7 @@ def set_focus(slug: str | None = None, view_params: dict | None = None, note: st
     if focus.tracker:
         focus.view, focus.view_params = focus.tracker.view, _view_params(focus.tracker, view_params or {})
     elif focus.component:
-        inside = components.validate_focus(focus.component.type, focus.component.config, view_params or {})
+        inside = components.validate_focus(focus.component, view_params or {})
         focus.view, focus.view_params = Focus.PAGE, {**inside, **({"enlarge": True} if enlarge else {})}
     else:
         focus.view, focus.view_params = Focus.PAGE if focus.page else screen or Focus.OVERVIEW, {}
@@ -475,10 +480,24 @@ def _page_dict(page: Page) -> dict:
 
 
 def _component_dict(component: Component) -> dict:
-    drawn = components.draw(component.type, component.config)
-    return {"slug": component.slug, "page": component.page.slug, "type": component.type, "title": component.title,
-            "position": component.position, "width": component.width, "height": component.height,
-            "config": component.config, "has_data": not drawn["empty"] and not drawn["error"]}
+    drawn = components.draw(component)
+    source = sources.written(component.source)
+    if len(source.get("values", {}).get("rows", ())) > SHOWN_WRITTEN_ROWS:   # a listing of every component stays short
+        rows = source["values"]["rows"]
+        source = {**source, "values": {**source["values"], "rows": rows[:SHOWN_WRITTEN_ROWS]}, "rows_in_all": len(rows)}
+    described = {"slug": component.slug, "page": component.page.slug, "type": component.type, "title": component.title,
+                 "position": component.position, "width": component.width, "height": component.height,
+                 "config": component.config, "source": source, "has_data": not drawn["empty"] and not drawn["error"]}
+    for name, words in (("error", drawn["error"]), ("trackers_that_are_gone", drawn["missing"])):
+        if words:
+            described[name] = words
+    return described
+
+
+def _filled(type_name: str, config: dict, source: dict | None, stored: dict | None = None) -> tuple[dict, dict]:
+    """A component's config and source, checked: the source as it was given, or the one that was stored."""
+    known = _trackers()
+    return components.validate(type_name, config, stored or {} if source is None else sources.check(source, known), known)
 
 
 def list_pages() -> list[dict]:
@@ -523,31 +542,63 @@ def remove_page(slug: str, with_components: bool = False) -> dict:
     return {"removed": removed}
 
 
-def list_component_types() -> list[dict]:
-    """What a component can be. For each type: what it draws, the config it takes (each key with what it means) and
-    what a focus can point at inside it. Read this before add_component or update_component."""
+def list_component_types() -> dict:
+    """What a component can be. For each type: what it draws, the config it takes, the columns it reads off its
+    source, and what a focus can point at inside it; then the two sources that can fill one. Read this before
+    add_component or update_component."""
     return components.describe()
 
 
+def describe_data(kind: str | None = None) -> dict:
+    """What a query can name, before you write one: the tables (observations, assessments, alerts, trackers), their
+    fields for every kind of tracker and for each kind, the filters and what a group can take. kind: that kind alone,
+    which is much shorter. A query is an object:
+    {"from": "observations", "trackers": {"kind": "stock"}, "where": [{"field": "price", "op": "exists"},
+    {"field": "observed_at", "op": "since_days", "value": 90}], "columns": {"at": "observed_at", "name":
+    "tracker.title", "value": "price"}, "group": {"by": ["tracker.slug"], "bucket": "day", "take": "last"},
+    "order": ["-at"], "limit": 1000}
+    from and columns are required. trackers: a list of slugs, {"kind": ...} (it grows by itself when one is added) or
+    "all"; one that was archived is only in a list of slugs. columns: a name of yours for each field; in a grouped query also {"field": ..., "take": ...} for a
+    column of its own take, and "bucket" is the start of the hour, day, week or month. order: columns, - for largest
+    first; the limit keeps the first rows of the order, so put the newest first. A list with one row for each
+    tracker and its latest numbers is from trackers: latest.price, change.price, state.level."""
+    names = (kind,) if kind else kinds.NAMES
+    for name in names:
+        kinds.get(name)
+    return queries.describe([name for name in names if name not in kinds.LIFE or not _hides_life()])
+
+
+def run_query(query: dict) -> dict:
+    """Run a query and see its rows, to answer a question from what is recorded or to check a query before a
+    component is given it. describe_data has the grammar and the fields. The first 50 rows are shown; rows_in_all says
+    how many it found, and more: true that its limit cut it."""
+    known = _trackers()
+    found = queries.run(queries.check(query, known), known)
+    rows = [[_local(cell) if isinstance(cell, datetime) else cell for cell in row["cells"]] for row in found["rows"][:SHOWN_QUERY_ROWS]]
+    return {"columns": [column["name"] for column in found["columns"]], "rows": rows, "rows_in_all": len(found["rows"]), "more": found["more"]}
+
+
 def list_components(page: str | None = None) -> list[dict]:
-    """The components on the dashboard's pages, or on one page, in their order. has_data false: nothing is recorded
-    yet for it to draw."""
+    """The components on the dashboard's pages, or on one page, in their order, each with its config and its source.
+    has_data false: nothing is recorded yet for it to draw. error: why it cannot be drawn."""
     found = Component.objects.select_related("page").order_by("page__position", "page__pk", "position", "pk")
     return [_component_dict(component) for component in (found.filter(page=_page(page)) if page else found)]
 
 
-def add_component(slug: str, page: str, type: str, title: str, config: dict | None = None, width: int = 1,
-                  height: str = "auto", position: int | None = None) -> dict:
+def add_component(slug: str, page: str, type: str, title: str, config: dict | None = None, source: dict | None = None,
+                  width: int = 1, height: str = "auto", position: int | None = None) -> dict:
     """Put a component on a page. slug: its name across the whole dashboard: short, lowercase, hyphens. page: a
-    page's slug (add_page opens one). type and config: as list_component_types describes them. title: the words above
-    it. width: columns out of four, 1 to 4; a phone gives every component the whole width. height: auto (as tall
+    page's slug (add_page opens one). type, config and source: as list_component_types describes them; source is
+    {"query": a query, tried with run_query first} or {"values": {"columns": [...], "rows": [[...]]}} for what you
+    write yourself. What is recorded is shown with a query and never copied into values. title: the words above it. width: columns out of four, 1 to 4; a phone gives every component the whole width. height: auto (as tall
     as what it shows), small, medium, large or full (the whole screen). position: on its page, 1 is first; left out,
     last. In the result has_data false means that nothing is recorded yet and the component fills with the
     tracker's next run; say so in the reply."""
     pages.check_position(position)
     components.validate_size(width, height)
+    config, source = _filled(type, config or {}, source)
     component = Component(slug=_new_slug(slug, Component, "component"), page=_page(page), type=type, width=width, height=height,
-                          title=_title(title, COMPONENT_TITLE_LENGTH), config=components.validate(type, config or {}, _trackers()),
+                          title=_title(title, COMPONENT_TITLE_LENGTH), config=config, source=source,
                           created_by_message_id=_message_id())
     with transaction.atomic():
         component.save()
@@ -556,11 +607,12 @@ def add_component(slug: str, page: str, type: str, title: str, config: dict | No
 
 
 def update_component(slug: str, page: str | None = None, type: str | None = None, title: str | None = None,
-                     config: dict | None = None, width: int | None = None, height: str | None = None,
-                     position: int | None = None) -> dict:
+                     config: dict | None = None, source: dict | None = None, width: int | None = None,
+                     height: str | None = None, position: int | None = None) -> dict:
     """Change a component; the fields are add_component's, and an omitted one is untouched. page moves it to another
     page, to the end unless position is given. config holds only the keys that change, and null puts a key back to
-    its default. A new type keeps the config keys that it takes too and drops the rest."""
+    its default. source replaces the whole source. A new type keeps the config keys that it takes too and drops the
+    rest, and keeps the source when its columns are the ones that the type reads."""
     component = _component(slug)
     pages.check_position(position)
     components.validate_size(component.width if width is None else width, component.height if height is None else height)
@@ -569,11 +621,12 @@ def update_component(slug: str, page: str | None = None, type: str | None = None
         component.page = _page(page)
     if title is not None:
         component.title = _title(title, COMPONENT_TITLE_LENGTH)
-    if type is not None or config is not None:
+    if type is not None or config is not None or source is not None:
         if config is not None and not isinstance(config, dict):
             raise ValueError("config must be an object")
         kept = {name: value for name, value in component.config.items() if name in components.get(type or component.type).CONFIG}
-        component.config = components.validate(type or component.type, {**kept, **(config or {})}, _trackers())
+        stored = component.source if components.has_source(components.get(type or component.type)) else {}
+        component.config, component.source = _filled(type or component.type, {**kept, **(config or {})}, source, stored)
         component.type = type or component.type
     component.width = component.width if width is None else width
     component.height = component.height if height is None else height
@@ -731,5 +784,5 @@ def delete_reminder(slug: str) -> dict:
 
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
        record_assessment, raise_alert, set_focus, list_pages, add_page, update_page, remove_page, list_component_types,
-       list_components, add_component, update_component, remove_component, add_note,
+       describe_data, run_query, list_components, add_component, update_component, remove_component, add_note,
        message_agent, create_reminder, list_reminders, update_reminder, delete_reminder)

@@ -13,7 +13,7 @@ export function written(value: number, unit = ""): string {
 /** How far the latest value is from the first one in the window; null before there are two. */
 export function changeOf(series: Series): { by: number; since: string } | null {
   const [first] = series.points;
-  if (!first || !series.latest || series.points.length < 2) return null;
+  if (!first?.at || !series.latest || series.points.length < 2) return null;
   // Rounded: 3.7 - 3.6 is 0.10000000000000009 to the machine.
   return { by: Number((series.latest.value - first.value).toPrecision(10)), since: first.at };
 }
@@ -21,7 +21,7 @@ export function changeOf(series: Series): { by: number; since: string } | null {
 const tooltip = (palette: Palette) => ({ backgroundColor: palette.panel, borderColor: palette.line, textStyle: { color: palette.text } });
 const pair = (point: Point) => [point.at, point.value];
 
-/** A line for each tracker, in the order given; one point alone is drawn as a dot, since it makes no line. */
+/** A line for each name, in the order given; one point alone is drawn as a dot, since it makes no line. */
 export function lineOption(series: Series[], palette: Palette, colours: string[]): ChartOption {
   const unit = series[0]?.unit ?? "";
   return {
@@ -37,7 +37,7 @@ export function lineOption(series: Series[], palette: Palette, colours: string[]
   };
 }
 
-/** The latest value of each tracker, the largest on top; a tracker with none is left out. One colour: the names tell them apart. */
+/** The latest value of each name, the largest on top; a name with none is left out. One colour: the names tell them apart. */
 export function barsOption(series: Series[], palette: Palette, colour: string): ChartOption {
   const valued = series.filter((each) => each.latest !== null).sort((a, b) => a.latest!.value - b.latest!.value);
   const unit = series[0]?.unit ?? "";
@@ -58,4 +58,13 @@ export function barsOption(series: Series[], palette: Palette, colour: string): 
 /** Tall enough for its bars. */
 export function barsHeight(series: Series[]): string {
   return `${Math.max(4, series.filter((each) => each.latest !== null).length * 2.2 + 1)}rem`;
+}
+
+/** A cell of a table as it is written on the screen; a link is drawn by the table itself. */
+export function cellText(cell: unknown, type: string, when: (iso: string) => string): string {
+  if (cell === null || cell === undefined || cell === "") return "—";
+  if (type === "time") return when(String(cell));
+  if (typeof cell === "number") return written(cell);
+  if (typeof cell === "boolean") return cell ? "yes" : "no";
+  return String(cell);
 }

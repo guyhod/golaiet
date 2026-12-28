@@ -125,7 +125,7 @@ created_by_message FK. What it shows is its components.
 ### component
 One thing on a page. slug (one name across the whole dashboard, so that a
 focus can point at any of them) · page FK · type · title · config JSON ·
-source JSON (empty for now) · width (1 to 4 columns) · height (auto, small, medium, large, full) ·
+source JSON (where its content comes from) · width (1 to 4 columns) · height (auto, small, medium, large, full) ·
 position · created_by_message FK · created_at · updated_at.
 
 A **type** is code and a component is a row. A type is two files of one name:
@@ -134,12 +134,43 @@ a focus can point at inside it, checks a config and prepares what the screen
 draws; `dashboard/src/components/<type>.tsx` only draws, inside the one frame
 that all share (`Frame.tsx`: title, size, the empty and the failed state, the
 mark and the scroll of a focus). Tests fail when the two lists differ. The
-types now are number, line, bars, levels and list. They hold no figure:
-what they show is read from the rows of the trackers that their config names.
-The numbers a tracker offers are its kind's (`measures`): a stock's price, a
-country's peace score, a topic's score, and a topic's **reading**, one number
-named in its subject that every collect run reads again, usually off the same
-page. Life trackers have their own screen and are refused.
+types now are number, line, bars, levels, list, table and text. A type names
+the columns it needs and those it can take; a table takes any, and a text has
+its words in its config and no source.
+
+**Source** (`core/source.py`) is one of two, and a type does not know which it
+was given:
+- `{"query": …}`: read again every time the page is, so it cannot go stale
+  beside the trackers. A tracker added later that fits it is in it by itself.
+- `{"values": {"columns": […], "rows": [[…], …]}, "written_at": …}`: figures
+  or words that Golaiet wrote, 200 rows at most. They stand still, so the
+  frame says the day they were written.
+
+**A query** (`core/query.py`) is a description and never SQL. An unknown key
+or field is refused with a list of what there is.
+
+| Key | What it takes |
+|---|---|
+| `from` | `observations`, `assessments`, `alerts` or `trackers` (one row for each tracker) |
+| `trackers` | `"all"` (the default), `{"kind": …}` or a list of slugs. An archived tracker is read only when it is named |
+| `where` | a list of `{"field", "op", "value"}`, all of which hold. The ops: `eq`, `ne` (or missing), `in`, `gt`, `gte`, `lt`, `lte`, `contains`, `exists`, `since_days` |
+| `columns` | an object: a name, and the field it shows, or `{"field", "take"}` in a grouped query. Needed; 12 at most |
+| `group` | `{"by": [fields], "bucket": hour, day, week or month, "take"}`: `by`, `bucket` or both. The takes: `last` (the default), `first`, `count`, `sum`, `avg`, `min`, `max` |
+| `order` | a list of columns, `-` before one for largest first |
+| `limit` | 100 unless said, 5,000 at most; the result says when it cut |
+
+A field is a column of the table, `tracker.<column>`, `subject.<key>`,
+`payload.<key>` (observations), `state.<key>` (assessments, and on trackers
+the latest judgment's), or a number that the kind offers in its `MEASURES`: a
+stock's price, a country's peace score, a topic's score, and a topic's
+**reading**, one number named in its subject that every collect run reads
+again, usually off the same page. On `trackers` each number is `latest.<n>`,
+`previous.<n>` (the last one of an earlier day) and `change.<n>`.
+`describe_data` gives the agent this list as it stands, from the code.
+
+Life trackers may be drawn outside the Life screen. A query runs over the
+trackers its asker may know of (`_trackers()`), so for an agent that does not
+speak for the admin they do not exist in it.
 
 ### focus  (singleton)
 tracker FK, component FK, page FK (one of them at most) · view · view_params
@@ -223,7 +254,8 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `raise_alert(slug, level, text)` | for judgment-based alerts outside the level rule; returns the open alert at the same level |
 | `set_focus(slug?, view_params?, note?, component?, page?, screen?, enlarge?)` | a tracker (and one observation, lens or station in it), a component on its page (and what is inside it, or enlarged), a page, or a fixed screen; nothing clears to the overview. What does not exist is refused |
 | `list_pages()`, `add_page(…)`, `update_page(slug, …)`, `remove_page(slug, with_components?)` | the tabs that were added; a page that holds components is removed only when that is said |
-| `list_component_types()` | for each type: what it draws, the config it takes, what a focus points at inside it |
+| `list_component_types()` | for each type: what it draws, the columns it needs and takes, its config, what a focus points at inside it |
+| `describe_data(kind?)`, `run_query(query)` | what a query can name, by kind; and its rows, 50 at most, to look something up or to try a query before a component gets it |
 | `list_components(page?)`, `add_component(…)`, `update_component(slug, …)`, `remove_component(slug)` | the components; an update changes only what is sent, and removing one leaves its trackers as they are |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
 | `create_reminder(slug, text, at?, repeat?)` | a text sent to the admin at one time, or repeating by a crontab; `list_reminders()`, `update_reminder(…)` and `delete_reminder(slug)` beside it |
@@ -278,7 +310,7 @@ goes through the Django ORM, in whichever process it happens.
 
 The MCP server is not a wrapper around Django. It **is** a Django process,
 the same code and settings as `web` and `scheduler`, whose only job is to
-expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components) to the CLI over a pipe.
+expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries) to the CLI over a pipe.
 
 ```
 Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [ORM → Postgres]

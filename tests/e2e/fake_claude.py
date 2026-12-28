@@ -18,7 +18,10 @@ same thing every time.
     Page <title>                          add_page, then set_focus on it
     Remove page <title>                   remove_page (refused while it holds components)
     Component <title>: <type> of <tracker> on <page>
-                                          add_component, then set_focus on it
+                                          add_component with a query on that tracker's reading, then set_focus on it
+    Table <title>: every <kind> on <page> add_component, a table of that kind's trackers with their latest price
+    Written <title>: <name> <number>, ... on <page>
+                                          add_component, a table of values written by hand
     Move component <title> to <page>      update_component, to that page
     Widen component <title> to <columns>  update_component, to that width
     Remove component <title>              remove_component
@@ -130,8 +133,23 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
         drawn, _, page = rest.rpartition(" on ")
         type_name, _, tracker = drawn.partition(" of ")
         return [("add_component", {"slug": slug_of(title), "page": slug_of(page), "type": type_name, "title": title,
-                                   "config": {"trackers": [slug_of(tracker)]}}),
+                                   "source": {"query": {"from": "observations", "trackers": [slug_of(tracker)],
+                                                        "where": [{"field": "reading", "op": "exists"}], "order": ["-at"],
+                                                        "columns": {"at": "observed_at", "name": "tracker.title", "value": "reading",
+                                                                    "unit": "subject.unit"}}}}),
                 ("set_focus", {"component": slug_of(title)})], f"{title} is on {page}."
+    if words and words[0].lower() == "table":
+        title, _, rest = " ".join(words[1:]).partition(": every ")
+        kind, _, page = rest.partition(" on ")
+        return "add_component", {"slug": slug_of(title), "page": slug_of(page), "type": "table", "title": title,
+                                 "source": {"query": {"from": "trackers", "trackers": {"kind": kind}, "order": ["name"],
+                                                      "columns": {"name": "tracker.title", "price": "latest.price"}}}}, f"{title} is on {page}."
+    if words and words[0].lower() == "written":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        listed, _, page = rest.rpartition(" on ")
+        rows = [[name, float(number)] for name, _, number in (pair.rpartition(" ") for pair in listed.split(", "))]
+        return "add_component", {"slug": slug_of(title), "page": slug_of(page), "type": "table", "title": title,
+                                 "source": {"values": {"columns": ["name", "value"], "rows": rows}}}, f"{title} is on {page}."
     if head == "move component":
         title, _, page = " ".join(words[2:]).rpartition(" to ")
         return "update_component", {"slug": slug_of(title), "page": slug_of(page)}, f"{title} is on {page}."

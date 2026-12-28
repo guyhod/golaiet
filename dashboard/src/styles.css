@@ -207,11 +207,24 @@ main:has(> .page) { overflow-y: auto; }
 .component .bars { flex: 1; min-width: 0; }
 .component ul { list-style: none; margin: 0; padding: 0; }
 .component .key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; font-size: 0.9rem; }
-.component .key button { display: flex; align-items: center; gap: 0.5rem; }
+.component .key li { display: flex; align-items: center; gap: 0.5rem; }
 .component .key .swatch { flex: none; width: 1rem; height: 0.2rem; border-radius: 0.1rem; }
 .component .rows li { border-top: 1px solid var(--line); padding: 0.5rem 0; }
 .component .rows li:first-child { border-top: 0; }
 .component .rows li[aria-current] { outline: 2px solid var(--text); outline-offset: 0.2rem; border-radius: 0.3rem; }
+.component .parts > * + *::before { content: "·"; margin-inline: 0.4rem; display: inline-block; }
+.component .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+/* A table wider than its component scrolls inside it. */
+.component .table { overflow: auto; min-height: 0; }
+.component table { width: 100%; border-collapse: collapse; }
+.component th { color: var(--muted); font-size: 0.85rem; font-weight: 600; text-align: start; position: sticky; top: 0; background: var(--panel); }
+.component th, .component td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.component td:first-child { min-width: 6.5rem; }
+.component td.number, .component th.number { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.component tbody tr:last-child td { border-bottom: 0; }
+.component tr[aria-current] { outline: 2px solid var(--text); outline-offset: -2px; }
+.component td button { text-align: start; }
+.component td button:hover { text-decoration: underline; }
 .component .level-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; width: 100%; }
 .component .rows button:hover, .component .key button:hover, .component .headline:hover .figure { text-decoration: underline; }
 .component .level { color: var(--text); white-space: nowrap; }

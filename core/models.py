@@ -84,6 +84,8 @@ class Observation(models.Model):
 
     class Meta:
         ordering = ["-observed_at"]
+        # The newest row of each tracker is what a query on trackers asks for, several times for each.
+        indexes = [models.Index(fields=["tracker", "-observed_at", "-id"], name="newest_observation")]
         constraints = [
             models.UniqueConstraint(fields=["tracker", "source_url"], condition=~models.Q(source_url="") & ~models.Q(payload__has_key="reading"),
                                     name="one_observation_per_tracker_source"),
@@ -109,6 +111,7 @@ class Assessment(models.Model):
 
     class Meta:
         ordering = ["-at"]
+        indexes = [models.Index(fields=["tracker", "-at", "-id"], name="newest_assessment")]
 
     def __str__(self):
         return f"{self.tracker.slug} @ {self.at:%Y-%m-%d}: {self.level}"
@@ -170,8 +173,8 @@ class Component(models.Model):
     page = models.ForeignKey(Page, on_delete=models.CASCADE, related_name="components")
     type = models.CharField(max_length=30, help_text="A module under core/components: what this component can draw.")
     title = models.CharField(max_length=120)
-    config = models.JSONField(default=dict, blank=True, help_text="How it looks and what it draws, as its type takes it.")
-    source = models.JSONField(default=dict, blank=True, help_text="Where its content comes from.")
+    config = models.JSONField(default=dict, blank=True, help_text="How it looks, as its type takes it.")
+    source = models.JSONField(default=dict, blank=True, help_text="Where its content comes from: a query on what is recorded, or values that were written, with when.")
     width = models.PositiveSmallIntegerField(default=1, help_text="Columns out of four; a narrow screen gives every component the whole width.")
     height = models.CharField(max_length=10, default="auto", help_text="auto (as tall as what it shows), small, medium, large or full.")
     position = models.PositiveIntegerField(default=0, help_text="Place on its page, 1 first.")

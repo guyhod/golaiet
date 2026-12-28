@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Series } from "../api";
-import { barsOption, changeOf, lineOption, written } from "./option";
+import { barsOption, cellText, changeOf, lineOption, written } from "./option";
 
 const palette = { text: "#fff", muted: "#888", line: "#333", panel: "#111", level: "#2563eb" };
 const series = (slug: string, ...values: number[]): Series => {
@@ -43,5 +43,13 @@ describe("barsOption", () => {
     const option = barsOption([series("a", 5), series("b"), series("c", 2)], palette, "#one");
     expect((option.yAxis as { data: string[] }).data).toEqual(["C", "A"]);
     expect((option.series as { data: number[] }[])[0].data).toEqual([2, 5]);
+  });
+});
+
+describe("cellText", () => {
+  it("writes a cell by what it holds, and a dash for nothing", () => {
+    const when = (iso: string) => `at ${iso}`;
+    expect([cellText(1234.567, "number", when), cellText(null, "number", when), cellText("2026-10-01", "time", when), cellText(true, "bool", when), cellText("<b>x</b>", "text", when)])
+      .toEqual(["1,234.57", "—", "at 2026-10-01", "yes", "<b>x</b>"]);
   });
 });

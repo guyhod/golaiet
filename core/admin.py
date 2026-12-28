@@ -13,6 +13,7 @@ from django.utils.html import format_html
 
 from agent import tools
 from . import components, kinds
+from . import source as sources
 from .models import Alert, Assessment, Component, Focus, Observation, Page, Tracker
 
 
@@ -129,14 +130,22 @@ class ComponentForm(forms.ModelForm):
 
     class Meta:
         model = Component
-        fields = ("slug", "page", "type", "title", "config", "width", "height", "position")
+        fields = ("slug", "page", "type", "title", "config", "source", "width", "height", "position")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:   # shown and edited in the form the agent writes, not as it is stored
+            self.initial["source"] = sources.written(self.instance.source)
 
     def clean(self):
         cleaned = super().clean()
         if cleaned.get("type") and not self.errors:
             try:
                 components.validate_size(cleaned["width"], cleaned["height"])
-                cleaned["config"] = components.validate(cleaned["type"], cleaned.get("config") or {}, Tracker.objects.all())
+                known, source = Tracker.objects.all(), cleaned.get("source") or {}
+                if source and source != self.instance.source:   # written values that were not touched keep their day
+                    source = sources.check(source, known)
+                cleaned["config"], cleaned["source"] = components.validate(cleaned["type"], cleaned.get("config") or {}, source, known)
             except ValueError as problem:
                 self.add_error(None, str(problem))
         return cleaned

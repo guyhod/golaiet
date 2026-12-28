@@ -47,12 +47,9 @@ def jobs(subject: dict) -> tuple[dict, ...]:
 MAX_NEW_OBSERVATIONS_PER_RUN = 10
 
 
-def measures(subject: dict) -> dict[str, dict]:
-    """The numbers a component can draw. A figure that news happens to carry is not one: each is of something else."""
-    score = {"score": {"from": "assessment", "field": "score", "unit": ""}}
-    if not subject.get("reading"):
-        return score
-    return {"reading": {"from": "observation", "field": "figure", "only": {"reading": True}, "unit": subject["unit"]}, **score}
+# The numbers it offers. A figure that news happens to carry is not one: each is of something else. A reading's
+# unit is the subject's.
+MEASURES = {"reading": {"from": "observation", "field": "figure", "only": {"reading": True}}, "score": {"from": "assessment", "field": "score"}}
 
 
 def validate_subject(subject: dict) -> dict:

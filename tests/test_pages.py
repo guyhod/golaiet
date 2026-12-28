@@ -1,8 +1,9 @@
 """The dashboard's pages and the components on them: what the agent's tools accept, what a component draws
-from its trackers, where a focus lands, and the topic's reading, the number a component follows."""
+from its source, where a focus lands, and the topic's reading, the number a component follows. The query
+itself is tests/test_query.py."""
 from datetime import timedelta
 
-import re
+import json
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from django.utils import timezone
 from agent import tools
 from agent.flows import mcp_agent_reply, reply
 from core import components
+from core import source as sources
 from core.admin import ComponentForm
 from core.models import Assessment, Component, Focus, Observation, Page, Tracker
 
@@ -40,12 +42,29 @@ def board() -> list[dict]:
     return next(page["components"] for page in Client().get("/api/pages").json() if page["slug"] == "board")
 
 
-def add(slug: str, type_name: str, trackers: list[str], page: str = "board", **more) -> dict:
-    """A component of these trackers, on a page that is opened when it is not there yet."""
+def numbers(trackers: list[str], field="reading", **more) -> dict:
+    """A query for the number of these trackers, newest first."""
+    columns = {"at": "observed_at", "name": "tracker.title", "value": field, "unit": "subject.unit"}
+    if field == "price":
+        columns.pop("unit")
+    return {"query": {"from": "observations", "trackers": trackers, "where": [{"field": field, "op": "exists"}], "columns": columns,
+                      "order": ["-at"], **more}}
+
+
+def news(trackers: list[str], **more) -> dict:
+    return {"query": {"from": "observations", "trackers": trackers, "order": ["-at"], **more,
+                      "columns": {"at": "observed_at", "text": "summary", "url": "source_url", "name": "tracker.title"}}}
+
+
+def values(columns: list[str], *rows) -> dict:
+    return {"values": {"columns": columns, "rows": [list(row) for row in rows]}}
+
+
+def add(slug: str, type_name: str, source: dict | None = None, page: str = "board", **more) -> dict:
+    """A component on a page that is opened when it is not there yet."""
     if not Page.objects.filter(slug=page).exists():
         tools.add_page(page, page.title())
-    config = {"trackers": trackers, **{name: more.pop(name) for name in ("measure", "days", "limit") if name in more}}
-    return tools.add_component(slug, page, type_name, more.pop("title", slug), config, **more)
+    return tools.add_component(slug, page, type_name, more.pop("title", slug), source=source, **more)
 
 
 # ---------------- a topic's reading ----------------
@@ -108,7 +127,7 @@ def test_a_page_is_opened_renamed_moved_and_removed(monkeypatch):
 @pytest.mark.django_db
 def test_a_page_that_holds_components_is_not_removed_unless_that_is_said():
     topic()
-    add("a", "list", ["rate"], page="market"), add("b", "list", ["rate"], page="market")
+    add("a", "list", news(["rate"]), page="market"), add("b", "text", config={"text": "b"}, page="market")
     with pytest.raises(ValueError, match=r"holds 2 components \(a, b\): move them with update_component"):
         tools.remove_page("market")
     assert Component.objects.count() == 2
@@ -122,25 +141,30 @@ def test_a_page_that_holds_components_is_not_removed_unless_that_is_said():
 def test_a_component_is_added_drawn_changed_and_removed(monkeypatch):
     monkeypatch.setenv("GOLAIET_MESSAGE_ID", "")
     rate = topic()
-    added = add("dollar", "number", ["rate"], title="Dollar rate")
-    assert added["config"] == {"trackers": ["rate"], "measure": "reading", "days": 30}
+    source = numbers(["rate"])
+    added = add("dollar", "number", source, title="Dollar rate")
+    assert added["config"] == {"days": 30} and added["source"] == {"query": {**source["query"], "limit": 100, "where": [{"field": "reading", "op": "exists", "value": True}]}}
     assert (added["page"], added["width"], added["height"], added["has_data"]) == ("board", 1, "auto", False)
     assert board()[0]["empty"] is True
     read(rate, 3.5, days_ago=40), read(rate, 3.6, days_ago=10), read(rate, 3.7)
     assert tools.list_components()[0]["has_data"] is True
     [drawn] = board()
-    assert (drawn["title"], drawn["type"], drawn["empty"], drawn["error"]) == ("Dollar rate", "number", False, None)
-    assert drawn["data"]["trackers"] == [{"slug": "rate", "view": "feed"}]
+    assert (drawn["title"], drawn["type"], drawn["empty"], drawn["error"], drawn["written_at"]) == ("Dollar rate", "number", False, None, None)
+    assert drawn["trackers"] == [{"slug": "rate", "view": "feed"}]
     [series] = drawn["data"]["series"]
-    assert [point["value"] for point in series["points"]] == [3.6, 3.7]
-    assert series["latest"]["value"] == 3.7 and series["unit"] == "ILS"
+    assert [point["value"] for point in series["points"]] == [3.6, 3.7]   # the change is counted over the days
+    assert (series["latest"]["value"], series["unit"], series["slug"]) == (3.7, "ILS", "rate")
 
-    changed = tools.update_component("dollar", type="line", config={"days": 60}, width=3, height="large", title="Dollar")
-    assert changed["config"] == {"trackers": ["rate"], "measure": "reading", "days": 60}
+    with pytest.raises(ValueError, match="a line component does not take days"):
+        tools.update_component("dollar", type="line", config={"days": 60})
+    changed = tools.update_component("dollar", type="line", width=3, height="large", title="Dollar")
+    assert changed["config"] == {} and changed["source"] == added["source"]   # what the new type does not take is dropped
     assert (changed["type"], changed["width"], changed["height"], changed["title"]) == ("line", 3, "large", "Dollar")
     assert len(board()[0]["data"]["series"][0]["points"]) == 3
-    assert tools.update_component("dollar", config={"days": None})["config"]["days"] == 30   # null: back to the default
-    assert tools.update_component("dollar", type="list")["config"] == {"trackers": ["rate"], "limit": 6}
+    with pytest.raises(ValueError, match="the source of a list component names its columns text and may add at, url, name; this one lacks text"):
+        tools.update_component("dollar", type="list")
+    assert tools.update_component("dollar", type="list", source=news(["rate"], limit=2))["source"]["query"]["limit"] == 2
+    assert tools.update_component("dollar", type="text", config={"text": "gone"})["source"] == {}
 
     tools.remove_component("dollar")
     assert board() == [] and rate.observations.count() == 3
@@ -149,9 +173,16 @@ def test_a_component_is_added_drawn_changed_and_removed(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_a_component_moves_to_another_page_and_keeps_its_name():
+def test_a_config_key_goes_back_to_its_default_with_null_and_the_others_stay():
     topic()
-    add("a", "list", ["rate"]), add("b", "list", ["rate"]), add("c", "list", ["rate"], page="market")
+    add("w", "number", numbers(["rate"]), config={"days": 7, "unit": "x"})
+    assert tools.update_component("w", config={"days": None})["config"] == {"days": 30, "unit": "x"}
+
+
+@pytest.mark.django_db
+def test_a_component_moves_to_another_page_and_keeps_its_name():
+    for slug, page in (("a", "board"), ("b", "board"), ("c", "market")):
+        add(slug, "text", page=page, config={"text": slug})
     moved = tools.update_component("a", page="market")
     assert (moved["page"], moved["position"]) == ("market", 2)
     assert tools.update_component("b", page="market", position=1)["position"] == 1
@@ -160,71 +191,68 @@ def test_a_component_moves_to_another_page_and_keeps_its_name():
     with pytest.raises(ValueError, match="no page is named .nowhere."):
         tools.update_component("a", page="nowhere")
     with pytest.raises(ValueError, match="already exists; use update_component"):
-        add("a", "list", ["rate"])   # one name across the whole dashboard, whatever the page
+        add("a", "text", config={"text": "a"})   # one name across the whole dashboard, whatever the page
 
 
 @pytest.mark.django_db
-def test_new_trackers_keep_the_measure_they_all_offer_and_the_one_they_do_not_is_named_again():
-    topic(), topic("euro"), stock("abc")
-    add("w", "line", ["rate"], measure="score")
-    assert tools.update_component("w", config={"trackers": ["rate", "euro"]})["config"]["measure"] == "score"
-    with pytest.raises(ValueError, match=r"do not all offer score \(abc: price\)"):
-        tools.update_component("w", config={"trackers": ["abc"]})
-    changed = tools.update_component("w", config={"trackers": ["abc"], "measure": None})
-    assert changed["config"] == {"trackers": ["abc"], "measure": "price", "days": 30}
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("arguments, refusal", [
-    (("w", "board", "pie", "W", {"trackers": ["rate"]}), "unknown component type 'pie'; known: number, line"),
-    (("w", "board", "number", "W", {"trackers": ["rate", "euro"]}), "takes 1 trackers"),
-    (("w", "board", "line", "W", {"trackers": []}), "takes 1 to 6 trackers"),
-    (("w", "board", "line", "W", {}), "takes 1 to 6 trackers"),
-    (("w", "board", "line", "W", {"trackers": "rate"}), "trackers must be a list of slugs"),
-    (("w", "board", "line", "W", {"trackers": ["nope"]}), "no tracker is named nope"),
-    (("w", "board", "line", "W", {"trackers": ["rate", "abc"]}), "do not all offer"),
-    (("w", "board", "line", "W", {"trackers": ["rate", "copper"]}), "one chart has one scale"),
-    (("w", "board", "line", "W", {"trackers": ["news"], "measure": "reading"}), "do not all offer reading"),
-    (("w", "board", "line", "W", {"trackers": ["rate"], "days": 0}), "days must be a whole number"),
-    (("w", "board", "list", "W", {"trackers": ["rate"], "days": 5}), "a list component does not take days; it takes trackers, limit"),
-    (("w", "board", "list", "W", {"trackers": ["stretch"]}), "Life screen"),
-    (("w", "board", "list", "W", ["rate"]), "config must be an object"),
-    (("w", "nowhere", "list", "W", {"trackers": ["rate"]}), "no page is named 'nowhere'"),
-    (("w", "board", "list", "W", {"trackers": ["rate"]}, 5), "width must be a whole number of columns from 1 to 4"),
-    (("w", "board", "list", "W", {"trackers": ["rate"]}, 1, "huge"), "height must be one of auto, small"),
-    (("w", "board", "list", "W", {"trackers": ["rate"]}, 1, "auto", 0), "position must be"),
-    (("Bad Slug", "board", "list", "W", {"trackers": ["rate"]}), "slug must be"),
-    (("w", "board", "list", " ", {"trackers": ["rate"]}), "title must have"),
+@pytest.mark.parametrize("type_name, more, refusal", [
+    ("pie", {}, "unknown component type 'pie'; known: number, line"),
+    ("line", {}, "a line component needs a source: query, or values"),
+    ("line", {"source": {"sql": "select 1"}}, "one key: query, or values"),
+    ("line", {"source": {**news(["rate"]), **values(["at"], ["x"])}}, "one key: query, or values"),
+    ("line", {"source": numbers(["nope"])}, "no tracker is named nope"),
+    ("line", {"source": news(["rate"])}, "this one lacks value"),
+    ("line", {"source": numbers(["rate"], columns={"at": "observed_at", "value": "reading", "colour": "summary"})}, "has colour, which it does not read"),
+    ("line", {"source": numbers(["rate", "copper"])}, "one component has one scale, and these are in ILS, USD"),
+    ("line", {"source": values(["at", "value"], ["soon", 1])}, "at must hold ISO dates"),
+    ("line", {"source": values(["at", "value"], [None, 1])}, "a line needs a time in every row"),
+    ("line", {"source": values(["at", "value"], ["2026-10-01", "many"])}, "value must hold numbers"),
+    ("number", {"source": numbers(["rate", "euro"])}, "a number shows one value, and its source names Euro, Rate"),
+    ("number", {"source": numbers(["rate"]), "config": {"days": 0}}, "days must be a whole number"),
+    ("list", {"source": news(["rate"]), "config": {"days": 5}}, "a list component does not take days; it takes no config"),
+    ("list", {"source": news(["rate"]), "config": ["rate"]}, "config must be an object"),
+    ("table", {"source": news(["rate"]), "config": {"link": "address"}}, "the source has no column address; it has at, text, url, name"),
+    ("table", {"source": news(["rate"]), "config": {"headings": {"at": 5}}}, "headings must be an object of words"),
+    ("table", {"source": values(["a", "b"], [1])}, "must be a list of 2 cells"),
+    ("table", {"source": values(["a", "a"], [1, 2])}, "different names"),
+    ("table", {"source": values(["a"])}, "1 to 200 rows"),
+    ("table", {"source": values(["a"], [{"html": "x"}])}, "a cell is a text of up to 500 characters"),
+    ("text", {"config": {"text": " "}}, "text must have 1 to 4000 characters"),
+    ("text", {"config": {"text": "x"}, "source": news(["rate"])}, "a text component has no source"),
+    ("text", {"config": {"text": "x"}, "width": 5}, "width must be a whole number of columns from 1 to 4"),
+    ("text", {"config": {"text": "x"}, "height": "huge"}, "height must be one of auto, small"),
+    ("text", {"config": {"text": "x"}, "position": 0}, "position must be"),
+    ("text", {"config": {"text": "x"}, "title": " "}, "title must have"),
+    ("text", {"config": {"text": "x"}, "slug": "Bad Slug"}, "slug must be"),
 ])
-def test_a_component_that_cannot_be_drawn_is_refused_with_what_to_change(arguments, refusal):
-    topic(), topic("euro"), topic("copper", unit="USD"), topic("news", unit=None), stock("abc")
-    Tracker.objects.create(slug="stretch", title="Stretch", kind="practice", brief="b", subject={"color": "red", "started": "2026-10-01"})
-    tools.add_page("board", "Board")
+def test_a_component_that_cannot_be_drawn_is_refused_with_what_to_change(type_name, more, refusal):
+    for tracker, value in ((topic(), 3.7), (topic("euro"), 4.1), (topic("copper", unit="USD"), 4.2)):
+        read(tracker, value)
     with pytest.raises(ValueError, match=refusal):
-        tools.add_component(*arguments)
+        add(more.pop("slug", "w"), type_name, more.pop("source", None), **more)
     assert not Component.objects.exists()
 
 
 @pytest.mark.django_db
 def test_components_keep_their_order_when_one_is_put_between():
-    topic()
     for slug in ("a", "b", "c"):
-        add(slug, "list", ["rate"])
-    add("first", "list", ["rate"], position=1)
+        add(slug, "text", config={"text": slug})
+    add("first", "text", config={"text": "first"}, position=1)
     tools.update_component("c", position=2)
     assert [component["slug"] for component in board()] == ["first", "c", "a", "b"]
     tools.remove_component("c")
-    add("last", "list", ["rate"])
+    add("last", "text", config={"text": "last"})
     assert [component["slug"] for component in board()] == ["first", "a", "b", "last"]
 
 
 @pytest.mark.django_db
 def test_every_type_is_described_by_its_own_module_and_drawn_by_a_file_of_its_name():
-    described = {each["type"]: each for each in tools.list_component_types()}
-    assert tuple(described) == components.NAMES
+    described = {each["type"]: each for each in tools.list_component_types()["types"]}
+    assert tuple(described) == components.NAMES and set(tools.list_component_types()["source"]) == {"query", "values"}
     for name, each in described.items():
-        assert each["draws"] and "trackers" in each["config"] and each["focus"] == components.get(name).FOCUS
-    assert described["list"]["focus"] == ("observation",) and set(described["bars"]["config"]) == {"trackers", "measure"}
+        assert each["draws"] and each["config"] == components.get(name).CONFIG and each["focus"] == components.get(name).FOCUS
+    assert set(described["line"]["source_columns"]["needed"]) == {"at", "value"} and described["table"]["source_columns"] == "any"
+    assert described["text"]["source"] == "none"
     # A type is a module here and a file of the same name in the dashboard; the frame and the registry are not types.
     drawn = Path(__file__).resolve().parent.parent / "dashboard" / "src" / "components"
     assert {path.stem for path in drawn.glob("*.tsx") if path.stem.islower()} == set(components.NAMES)
@@ -235,7 +263,7 @@ def test_every_type_is_described_by_its_own_module_and_drawn_by_a_file_of_its_na
 @pytest.mark.django_db
 def test_the_screen_is_moved_to_a_page_and_to_one_component_on_it():
     rate = topic()
-    add("w", "list", ["rate"], page="market")
+    add("w", "list", news(["rate"]), page="market")
     shown = tools.set_focus(page="market")
     assert (shown["view"], shown["page"], shown["component"], shown["view_params"]) == ("page", "market", None, {})
     shown = tools.set_focus(component="w", enlarge=True, note="what he asked")
@@ -258,7 +286,7 @@ def test_a_focus_points_at_one_thing_inside_a_view():
     old = read(rate, 3.5, days_ago=90)
     read(rate, 3.6), read(rate, 3.7)
     Tracker.objects.create(slug="isr", title="Israel", kind="country_risk", view="globe", subject={"iso3": "ISR"}, brief="b")
-    add("line", "line", ["rate"]), add("news", "list", ["rate"])
+    add("line", "line", numbers(["rate"])), add("news", "list", news(["rate"], where=[{"field": "payload.reading", "op": "exists", "value": False}]))
     assert tools.set_focus("rate", {"observation": old.pk})["view_params"] == {"observation": old.pk}
     assert tools.set_focus("isr", {"lens": "security"})["view"] == "globe"
     # The one pointed at is returned however old it is.
@@ -275,7 +303,7 @@ def test_a_focus_points_at_one_thing_inside_a_view():
             ({"view_params": {"lens": "security"}}, "give its slug, or the component"),
             ({"page": "board", "enlarge": True}, "name the component"),
             ({"component": "line", "view_params": {"observation": old.pk}}, "inside a line component a focus takes nothing, not observation"),
-            ({"component": "news", "view_params": {"observation": old.pk}}, "not among the rows this list shows now"),
+            ({"component": "news", "view_params": {"observation": old.pk}}, "not among the rows this component shows now"),
             ({"component": "nope"}, "no component is named"), ({"page": "nope"}, "no page is named"),
             ({"screen": "board"}, "screen must be one of globe, stocks, news, life, list; a page that was added is shown with page")):
         with pytest.raises(ValueError, match=refusal):
@@ -296,9 +324,8 @@ def test_only_the_admins_own_sessions_are_given_the_tools_that_arrange_the_dashb
 def test_a_tracker_that_this_session_may_not_know_of_cannot_be_named(monkeypatch):
     monkeypatch.setattr(tools, "_trackers", lambda: Tracker.objects.exclude(slug="rate"))
     topic()
-    tools.add_page("board", "Board")
     with pytest.raises(ValueError, match="no tracker is named rate"):
-        tools.add_component("w", "board", "list", "W", {"trackers": ["rate"]})
+        add("w", "list", news(["rate"]))
 
 
 # ---------------- what is drawn ----------------
@@ -306,88 +333,152 @@ def test_a_tracker_that_this_session_may_not_know_of_cannot_be_named(monkeypatch
 @pytest.mark.django_db
 def test_bars_and_levels_and_news():
     abc, xyz = stock("abc"), stock("xyz")
-    read(abc, 90.0, field="price"), read(abc, 95.0, field="price")
-    Observation.objects.create(tracker=xyz, observed_at=timezone.now(), source_url="https://n.example/1", summary="Results are out.")
+    read(abc, 90.0, field="price"), read(abc, 95.0, field="price"), read(xyz, 99.0, field="price")
+    results = Observation.objects.create(tracker=xyz, observed_at=timezone.now(), source_url="https://n.example/1", summary="Results are out.")
     Assessment.objects.create(tracker=abc, state={"level": "opportunity", "price": 95.0, "good_below": 100.0}, reason="r")
-    add("bars", "bars", ["xyz", "abc"]), add("levels", "levels", ["abc", "xyz"]), add("list", "list", ["abc", "xyz"])
-    bars, levels, news = (component["data"] for component in board())
-    assert [series["latest"] and series["latest"]["value"] for series in bars["series"]] == [None, 95.0]   # in the order given
+    add("bars", "bars", numbers(["abc", "xyz"], "price", group={"by": ["tracker.slug"]}))
+    add("levels", "levels", {"query": {"from": "trackers", "trackers": {"kind": "stock"}, "columns": {"name": "tracker.title", "level": "state.level"}}})
+    add("list", "list", news(["abc", "xyz"], where=[{"field": "source_url", "op": "exists"}]))
+    bars, levels, listed = (component["data"] for component in board())
+    assert [(series["title"], series["latest"]["value"]) for series in bars["series"]] == [("XYZ", 99.0), ("ABC", 95.0)]
     assert [(row["level"], row["level_rank"]) for row in levels["levels"]] == [("opportunity", 1), (None, -1)]
-    assert [item["summary"] for item in news["news"]] == ["Results are out."]   # price ticks are not news
+    assert [(item["text"], item["url"], item["slug"], item["id"]) for item in listed["items"]] == [("Results are out.", "https://n.example/1", "xyz", results.pk)]
     assert [component["empty"] for component in board()] == [False, False, False]
+    assert tools.set_focus(component="levels", view_params={"tracker": "xyz"})["view_params"] == {"tracker": "xyz"}
 
 
 @pytest.mark.django_db
-def test_a_long_line_keeps_the_last_point_of_each_day():
-    abc = stock("abc")
-    noon = timezone.localtime().replace(hour=12, minute=0) - timedelta(days=3)
-    for hours, price in ((0, 1.0), (1, 2.0), (24, 3.0)):
-        Observation.objects.create(tracker=abc, observed_at=noon + timedelta(hours=hours), summary="s", payload={"price": price})
-    add("w", "line", ["abc"], days=90)
-    assert [point["value"] for point in board()[0]["data"]["series"][0]["points"]] == [2.0, 3.0]
-    tools.update_component("w", config={"days": 7})
-    assert len(board()[0]["data"]["series"][0]["points"]) == 3
+def test_written_values_are_shown_with_the_day_they_were_written_and_keep_it_until_they_are_written_again():
+    added = add("plan", "table", values(["what", "cost"], ["Kiln", 3.5], ["Loom", None]), config={"headings": {"cost": "Cost, USD"}})
+    written_at = added["source"]["written_at"]
+    [drawn] = board()
+    assert drawn["written_at"] == written_at and drawn["trackers"] == []
+    assert drawn["data"]["columns"] == [{"heading": "what", "type": "text"}, {"heading": "Cost, USD", "type": "number"}]
+    assert [row["cells"] for row in drawn["data"]["rows"]] == [["Kiln", 3.5], ["Loom", None]]
+    assert tools.update_component("plan", config={"headings": None}, title="New")["source"]["written_at"] == written_at
+    assert tools.update_component("plan", source=values(["what"], ["Kiln"]))["source"]["written_at"] > written_at
+    add("line", "line", values(["at", "name", "value"], ["2026-10-02", "a", 2], ["2026-10-01T09:00", "a", 1], ["2026-10-01", "b", 5]), config={"unit": "kg"})
+    a, b = board()[1]["data"]["series"]
+    assert ([point["value"] for point in a["points"]], a["unit"], a["slug"], b["latest"]["value"]) == ([1, 2], "kg", None, 5)
+    add("levels", "levels", values(["name", "level"], ["Dam", "critical"], ["Road", "unheard of"]))
+    assert [row["level_rank"] for row in board()[2]["data"]["levels"]] == [3, -1]
+    long = tools.update_component("plan", source=values(["n"], *([place] for place in range(40))))
+    assert len(long["source"]["values"]["rows"]) == 10 and long["source"]["rows_in_all"] == 40 and len(board()[0]["data"]["rows"]) == 40
+
+
+@pytest.mark.django_db
+def test_more_names_than_a_chart_has_colours_or_room_for_are_counted_and_not_drawn():
+    names = [[f"n{place:02}", place, "2026-10-01"] for place in range(1, 24)]
+    add("line", "line", values(["name", "value", "at"], *names)), add("bars", "bars", values(["name", "value"], *(row[:2] for row in names)))
+    line, bars = (component["data"] for component in board())
+    assert (len(line["series"]), line["left_out"]) == (6, 17)
+    assert (len(bars["series"]), bars["left_out"], bars["series"][0]["title"]) == (20, 3, "n23")
+
+
+@pytest.mark.django_db
+def test_a_life_tracker_can_stand_beside_the_others():
+    """The admin's own trackers reach a page like any other; the days that were taken back do not count."""
+    walk = Tracker.objects.create(slug="walk", title="Walk", kind="practice", view="campaign_map", brief="b", subject={"color": "red", "started": "2026-10-01"})
+    first = Observation.objects.create(tracker=walk, observed_at=timezone.now(), summary="walked")
+    Observation.objects.create(tracker=walk, observed_at=timezone.now(), summary="walked again")
+    Observation.objects.create(tracker=walk, observed_at=timezone.now(), summary="wrong", payload={"retracts": first.pk})
+    add("walks", "bars", {"query": {"from": "observations", "trackers": ["walk"], "group": {"by": ["tracker.slug"]},
+                                    "columns": {"name": "tracker.title", "value": {"field": "summary", "take": "count"}}}})
+    [drawn] = board()
+    assert drawn["data"]["series"][0]["latest"]["value"] == 1 and drawn["trackers"] == [{"slug": "walk", "view": "campaign_map"}]
 
 
 @pytest.mark.django_db
 def test_the_page_stands_when_a_tracker_loses_its_reading_or_is_deleted_or_a_row_is_broken():
     rate = topic()
+    topic("euro")
     read(rate, 3.7)
-    add("w", "number", ["rate"])
+    add("w", "line", numbers(["rate", "euro"]))
     tools.update_tracker("rate", subject={"query": "rate"})
-    assert board()[0]["data"]["series"][0]["latest"] is None and board()[0]["empty"] is True
+    assert board()[0]["data"]["series"][0]["latest"]["value"] == 3.7 and board()[0]["error"] is None
     rate.delete()
-    assert board()[0]["data"]["series"] == []
-    # Rows written around the check: a type this code does not have, and a config without what the type reads.
+    assert (board()[0]["empty"], board()[0]["missing"]) == (True, ["rate"])
+    assert tools.list_components()[0]["trackers_that_are_gone"] == ["rate"]
+    # Rows written around the check: a type this code does not have, and a source without what the type reads.
     Component.objects.create(slug="x", page=Page.objects.get(), type="hologram", title="X", position=2)
     Component.objects.create(slug="y", page=Page.objects.get(), type="list", title="Y", position=3)
-    _, unknown, unconfigured = board()
+    _, unknown, unfilled = board()
     assert "unknown component type 'hologram'" in unknown["error"] and unknown["data"] is None
-    assert unconfigured["error"] and tools.list_components()[2]["has_data"] is False
+    assert unfilled["error"] and tools.list_components()[2]["has_data"] is False
 
 
 @pytest.mark.django_db
 def test_the_admin_form_goes_by_the_same_rules():
+    topic()
     tools.add_page("board", "Board")
-    form = {"slug": "w", "page": Page.objects.get().pk, "type": "line", "title": "W", "config": '{"trackers": ["%s"]}' % topic().slug,
-            "width": 1, "height": "auto", "position": 1}
-    refused = ComponentForm({**form, "config": '{"trackers": ["rate"], "limit": 3}'})
+    form = {"slug": "w", "page": Page.objects.get().pk, "type": "table", "title": "W", "config": "{}", "width": 1, "height": "auto", "position": 1,
+            "source": json.dumps(values(["a"], ["x"]))}
+    refused = ComponentForm({**form, "config": '{"limit": 3}'})
     assert not refused.is_valid() and "does not take limit" in str(refused.errors)
     assert not ComponentForm({**form, "width": 9}).is_valid() and not ComponentForm({**form, "type": "pie"}).is_valid()
+    assert not ComponentForm({**form, "source": "{}"}).is_valid()
     ComponentForm(form).save()
-    assert Component.objects.get().config == {"trackers": ["rate"], "measure": "reading", "days": 30}
+    written_at = Component.objects.get().source["written_at"]
+    again = ComponentForm({**form, "title": "New", "source": json.dumps(ComponentForm(instance=Component.objects.get()).initial["source"])},
+                          instance=Component.objects.get())
+    assert again.is_valid(), again.errors
+    again.save()
+    assert Component.objects.get().title == "New" and Component.objects.get().source["written_at"] == written_at
+    query = ComponentForm({**form, "slug": "q", "source": json.dumps(news(["rate"]))})
+    query.save()
+    shown = ComponentForm(instance=Component.objects.get(slug="q")).initial["source"]
+    assert list(shown["query"]["columns"]) == ["at", "text", "url", "name"]
+    assert ComponentForm({**form, "slug": "q", "source": json.dumps(shown)}, instance=Component.objects.get(slug="q")).is_valid()
 
 
 # ---------------- the widgets that were there ----------------
 
+WIDGETS, LATEST = [("core", "0007_widgets")], [("core", "0009_component_sources")]
+
+
 @pytest.mark.django_db(transaction=True)
-def test_the_widgets_of_before_come_through_the_migration_as_components_that_draw_the_same():
-    """Back to the schema that had widgets, invented rows in it, and forward again through the migration."""
-    before, after = [("core", "0007_widgets")], [("core", "0008_pages_and_components")]
+def test_the_widgets_of_before_come_through_the_migrations_as_components_that_draw_the_same():
+    """Back to the schema that had widgets, invented rows in it, and forward again through the migrations."""
     executor = MigrationExecutor(connection)
-    executor.migrate(before)
+    executor.migrate(WIDGETS)
     try:
-        old = executor.loader.project_state(before).apps
+        old = executor.loader.project_state(WIDGETS).apps
         Widget, OldTracker, OldFocus = (old.get_model("core", name) for name in ("Widget", "Tracker", "Focus"))
-        rate = OldTracker.objects.create(slug="rate", title="Rate", kind="topic", brief="b", subject={"query": "q", "reading": "the rate", "unit": "ILS"})
-        euro = OldTracker.objects.create(slug="euro", title="Euro", kind="topic", brief="b", subject={"query": "q", "reading": "the euro", "unit": "ILS"})
-        line = Widget.objects.create(slug="rates", title="Rates", kind="line", options={"measure": "reading", "days": 60}, wide=True, position=2)
-        line.trackers.set([rate, euro])
-        Widget.objects.create(slug="now", title="Now", kind="number", options={"measure": "reading", "days": 30}, position=1).trackers.set([rate])
+        rate, euro = (OldTracker.objects.create(slug=slug, title=slug.title(), kind="topic", brief="b", subject={"query": "q", "reading": slug, "unit": "ILS"})
+                      for slug in ("rate", "euro"))
+        abc = OldTracker.objects.create(slug="abc", title="ABC", kind="stock", view="price", brief="b", subject={"ticker": "ABC", "good_below": 9.0})
+        isr = OldTracker.objects.create(slug="isr", title="Israel", kind="country_risk", view="globe", brief="b", subject={"iso3": "ISR"})
+        for place, (slug, kind, options, trackers) in enumerate((
+                ("now", "number", {"measure": "reading", "days": 30}, [rate]), ("rates", "line", {"measure": "reading", "days": 60}, [rate, euro]),
+                ("ticks", "line", {"measure": "price", "days": 7}, [abc]), ("scores", "bars", {"measure": "score"}, [rate, isr]),
+                ("levels", "levels", {}, [rate, abc]), ("news", "list", {"limit": 2}, [rate, abc, isr])), start=1):
+            Widget.objects.create(slug=slug, title=slug.title(), kind=kind, options=options, wide=slug == "rates", position=place).trackers.set(trackers)
         OldFocus.objects.create(pk=1, view="board", view_params={"widget": "rates"}, note="the rates")
         pointed_at = OldFocus.objects.get().set_at
     finally:
-        executor = MigrationExecutor(connection)
-        executor.migrate(after)
-    read(Tracker.objects.get(slug="rate"), 3.7), read(Tracker.objects.get(slug="euro"), 4.1)
-    now, rates = board()
+        MigrationExecutor(connection).migrate(LATEST)
+
+    rate, euro, abc, isr = (Tracker.objects.get(slug=slug) for slug in ("rate", "euro", "abc", "isr"))
+    read(rate, 3.5, days_ago=45), read(rate, 3.7), read(euro, 4.1), read(abc, 8.0, days_ago=9, field="price"), read(abc, 8.5, field="price")
+    Observation.objects.create(tracker=abc, observed_at=timezone.now(), source_url="https://n.example/1", summary="Results are out.")
+    Assessment.objects.create(tracker=rate, state={"level": "watch", "score": 40}, reason="r")
+    Assessment.objects.create(tracker=isr, state={"level": "hot", "peace_score": 20}, reason="r")
+
     assert [page["title"] for page in Client().get("/api/pages").json()] == ["Board"]
-    assert (now["slug"], now["type"], now["width"], now["config"]) == ("now", "number", 1, {"trackers": ["rate"], "measure": "reading", "days": 30})
-    assert (rates["title"], rates["type"], rates["width"], rates["height"]) == ("Rates", "line", 2, "auto")
-    assert rates["config"] == {"trackers": ["euro", "rate"], "measure": "reading", "days": 60}
-    assert [series["latest"]["value"] for series in rates["data"]["series"]] == [4.1, 3.7]
+    drawn = {component["slug"]: component for component in board()}
+    assert list(drawn) == ["now", "rates", "ticks", "scores", "levels", "news"] and not any(each["error"] for each in drawn.values())
+    assert [(slug, each["type"], each["width"]) for slug, each in drawn.items()][:2] == [("now", "number", 1), ("rates", "line", 2)]
+
+    def points(slug: str) -> dict:
+        return {series["title"]: [point["value"] for point in series["points"]] or [series["latest"]["value"]] for series in drawn[slug]["data"]["series"]}
+    assert points("now") == {"Rate": [3.7]} and points("rates") == {"Euro": [4.1], "Rate": [3.5, 3.7]} and points("ticks") == {"ABC": [8.5]}
+    assert points("scores") == {"Rate": [40], "Israel": [20]} and drawn["rates"]["data"]["series"][0]["unit"] == "ILS"
+    assert [(row["title"], row["level"]) for row in drawn["levels"]["data"]["levels"]] == [("ABC", None), ("Rate", "watch")]
+    assert [item["text"] for item in drawn["news"]["data"]["items"]] == ["Results are out."]
+
     for component in Component.objects.all():   # what the migration wrote is what the check of today would store
-        assert components.validate(component.type, component.config, Tracker.objects.all()) == component.config
+        source = sources.check(sources.written(component.source), Tracker.objects.all())
+        assert components.validate(component.type, component.config, source, Tracker.objects.all()) == (component.config, component.source)
     focus = Client().get("/api/focus").json()
     assert (focus["view"], focus["component"], focus["page"], focus["view_params"], focus["note"]) == ("page", "rates", "board", {}, "the rates")
     assert Focus.current().set_at == pointed_at   # an open dashboard is not moved by the migration
@@ -396,11 +487,10 @@ def test_the_widgets_of_before_come_through_the_migration_as_components_that_dra
 @pytest.mark.django_db(transaction=True)
 def test_a_database_without_widgets_gets_no_row_from_the_migration():
     executor = MigrationExecutor(connection)
-    executor.migrate([("core", "0007_widgets")])
+    executor.migrate(WIDGETS)
     try:
-        old = executor.loader.project_state([("core", "0007_widgets")]).apps
-        old.get_model("core", "Focus").objects.create(pk=1, view="board")
+        executor.loader.project_state(WIDGETS).apps.get_model("core", "Focus").objects.create(pk=1, view="board")
     finally:
-        MigrationExecutor(connection).migrate([("core", "0008_pages_and_components")])
+        MigrationExecutor(connection).migrate(LATEST)
     assert not Page.objects.exists() and not Component.objects.exists()
     assert Focus.current().view == "overview"

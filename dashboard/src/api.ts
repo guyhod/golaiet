@@ -39,13 +39,13 @@ export type TrackerDetail = Tracker & {
 
 export type PricePoint = { at: string; price: number };
 
-export type Point = { at: string; value: number };
+export type Point = { at: string | null; value: number };
 
-/** One tracker's number on a component: its latest value whatever its age, and its points in the component's window. */
-export type Series = { slug: string; title: string; unit: string; latest: Point | null; points: Point[] };
+/** One name's number on a component: its latest value, and its points. `slug` is the tracker it opens, when it is one's. */
+export type Series = { slug: string | null; title: string; unit: string; latest: Point | null; points: Point[] };
 
 /** One thing on a page, as the server hands it over ready to draw. `data` is in the shape of its type, which the
- *  file of that type under components/ reads; `empty` says that nothing is recorded yet for it to show, and
+ *  file of that type under components/ reads; `empty` says that its source holds no rows yet, and
  *  `error` that this row cannot be drawn. */
 export type Component = {
   slug: string;
@@ -53,16 +53,23 @@ export type Component = {
   type: string;
   width: number;
   height: "auto" | "small" | "medium" | "large" | "full";
-  config: Record<string, unknown>;
   data: unknown;
+  /** The trackers that a click in it can open. */
+  trackers: Opened[];
   empty: boolean;
   error: string | null;
+  /** When the values were written, for a component that Golaiet filled by hand. */
+  written_at: string | null;
+  /** Trackers that its source names and that no longer exist. */
+  missing: string[];
+  /** The source held more rows than its limit. */
+  more: boolean;
 };
 
 /** A tab that was added to the dashboard, with its components in their order. */
 export type Page = { slug: string; title: string; components: Component[] };
 
-/** What a component needs to open a tracker it draws: the tracker's name and its view. */
+/** What opening a tracker from a component takes: the tracker's name and its view. */
 export type Opened = { slug: string; view: string };
 
 export type Alert = {
@@ -117,6 +124,16 @@ export function formatWhen(iso: string | null | undefined): string {
 
 export function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** An address as a link to click, or null when it is not an https one: a row's text is never an address that the
+ *  browser follows as it is written. */
+export function linkOf(url: string): string | null {
+  try {
+    return new URL(url).protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 export function hostOf(url: string): string {

@@ -187,7 +187,14 @@ Built in steps, each of which leaves a working system.
 4. The admin asks his agent to show one of them: the open dashboard goes to its page, scrolls to it and marks it.
 5. The widgets that were on the board are components on a page named Board, and draw the same.
 
-Next: a source for a component (a filtered query, or values that Golaiet writes), a policy that keeps foreign code out of the browser, a chart whose every option Golaiet sets, and the fixed screens as components.
+**Step 2, where a component's content comes from.** Exit test:
+1. A table of every stock with its last price: a stock that is added later is in it by itself.
+2. Values that Golaiet writes show as written, with the day they were written.
+3. A field or a key that does not exist is refused, and the refusal lists what does.
+4. A query in the session of an agent that does not speak for the admin returns nothing of the life trackers.
+5. A page of ten components on half a year of data is read in well under a second.
+
+Next: a policy that keeps foreign code out of the browser, a chart whose every option Golaiet sets, and the fixed screens as components.
 
 ## After Phase 5: the direction (not yet a phase)
 

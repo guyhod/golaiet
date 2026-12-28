@@ -33,9 +33,8 @@ def jobs(subject: dict) -> tuple[dict, ...]:
     return JOBS
 
 
-def measures(subject: dict) -> dict[str, dict]:
-    """The numbers a component can draw. The listing's currency is not stored, so the price names no unit."""
-    return {"price": {"from": "observation", "field": "price", "unit": ""}}
+# The number it offers. The listing's currency is not stored, so the price names no unit.
+MEASURES = {"price": {"from": "observation", "field": "price"}}
 
 
 def validate_subject(subject: dict) -> dict:

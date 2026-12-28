@@ -1,17 +1,19 @@
-"""`bars`: the latest value of several trackers side by side."""
-from core.components import tracked
+"""`bars`: one value for each name, side by side."""
+from core.components import series
 
-DESCRIPTION = "the latest value of several trackers side by side, the largest on top"
-CONFIG = {"trackers": f"2 to 12: {tracked.TRACKERS}", "measure": tracked.MEASURE}
+DESCRIPTION = "one value for each name side by side, the largest on top; group the source so that each name has one row"
+NEEDS = {"name": "what the bar stands for", "value": series.VALUE}
+TAKES = {"at": series.AT, "unit": series.UNIT}
+CONFIG = {"unit": series.UNIT_CONFIG}
 FOCUS = ()
+MOST_BARS = 20
 
 
-def validate(config: dict, known) -> dict:
-    return tracked.validate("bars", config, known, fewest=2, most=12, options=("measure",))
+def validate(config: dict, columns: list[str]) -> dict:
+    return series.unit_config(config)
 
 
-def draw(config: dict) -> dict:
-    return tracked.drawn_series(config, window=False)
-
-
-empty = tracked.no_value
+def draw(config: dict, result: dict) -> dict:
+    drawn = [{**each, "points": []} for each in series.series(config, result["rows"]) if each["latest"]]
+    drawn.sort(key=lambda each: each["latest"]["value"], reverse=True)
+    return {"series": drawn[:MOST_BARS], "left_out": len(drawn[MOST_BARS:])}

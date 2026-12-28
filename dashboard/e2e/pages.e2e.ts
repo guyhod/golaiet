@@ -70,6 +70,27 @@ test("components are put on a page, moved to another, resized and removed", asyn
   await expect(page.getByRole("tab", { name: "Market" })).toHaveAttribute("aria-selected", "true");
 });
 
+test("a table of every stock grows by itself, and written values say when they were written", async ({ page }, testInfo) => {
+  await page.goto("/");
+  expect(await say("Track AAA, good below 50")).toBe("Tracking AAA, good below 50.");
+  expect(await say("Table My stocks: every stock on Market")).toBe("My stocks is on Market.");
+  expect(await say("Written Ideas: Kiln 3.5, Loom 12 on Market")).toBe("Ideas is on Market.");
+  expect(await say("Show component My stocks")).toBe("My stocks is on screen.");
+  const table = page.getByRole("region", { name: "My stocks" });
+  await expect(table.getByRole("row", { name: /AAA/ })).toBeVisible();
+  await expect(table.getByRole("row", { name: /BBB/ })).toHaveCount(0);
+  const ideas = page.getByRole("region", { name: "Ideas" });
+  await expect(ideas.getByRole("row", { name: /Loom/ })).toContainText("12");
+  await expect(ideas).toContainText(/Written by Golaiet on .*\d{4}/);
+
+  // Nothing touches the component: a new stock is a new row because the query names the kind.
+  expect(await say("Track BBB, good below 20")).toBe("Tracking BBB, good below 20.");
+  await expect(table.getByRole("row", { name: /BBB/ })).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: testInfo.outputPath("table.png") });
+  await table.getByRole("button", { name: "BBB" }).click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "BBB" })).toBeVisible();
+});
+
 test("the screen moves by itself to one component on its page, opens it large, then goes to one finding inside a tracker", async ({ page }) => {
   expect(await say("Show everything")).toBe("Showing everything.");
   await page.goto("/");

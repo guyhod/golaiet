@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatWhen, hostOf } from "./api";
+import { formatWhen, hostOf, linkOf } from "./api";
 
 describe("formatWhen", () => {
   it("shows a dash for a missing time", () => {
@@ -17,5 +17,12 @@ describe("hostOf", () => {
   });
   it("returns an unparseable source as written", () => {
     expect(hostOf("telegram voice note")).toBe("telegram voice note");
+  });
+});
+
+describe("linkOf", () => {
+  it("follows an https address and no other", () => {
+    expect(linkOf("https://news.example/a")).toBe("https://news.example/a");
+    for (const url of ["http://news.example/a", "javascript:alert(1)", "data:text/html,x", "news.example/a", ""]) expect(linkOf(url)).toBeNull();
   });
 });
