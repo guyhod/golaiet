@@ -1,6 +1,7 @@
 """The liveness job: a JobRun every interval, which the API's /health and the
 dashboard's stale banner read. It also resends the alerts that failed to land
-in the last day (chat.alerts.retry).
+in the last day (chat.alerts.retry), and the reminders that did not
+(scheduler/scripts/reminder.py).
 
 Nothing inside the stack can say that the stack is down, so when
 HEARTBEAT_PING_URL is set the job also calls that address: an outside
@@ -17,6 +18,7 @@ import httpx
 from django.conf import settings
 
 from chat import alerts
+from scheduler.scripts import reminder
 
 PING_TIMEOUT_SEC = 10
 
@@ -38,5 +40,6 @@ def ping_outside() -> str:
 
 
 def run(job, run):
-    resent = alerts.retry()
-    return {"summary": "alive" + (f" · {resent} alerts resent" if resent else "") + ping_outside()}
+    resent, reminded = alerts.retry(), reminder.retry()
+    return {"summary": "alive" + (f" · {resent} alerts resent" if resent else "")
+            + (f" · {reminded} reminders resent" if reminded else "") + ping_outside()}

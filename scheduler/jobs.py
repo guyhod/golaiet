@@ -8,10 +8,12 @@ jobs are left untouched (replacing resets next_run_time).
 next_run_time is written back to the Job row after every sync so it is visible
 in admin and survives restarts without a separate APScheduler job table."""
 import logging
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from django.conf import settings
 from django.db import close_old_connections
@@ -23,6 +25,9 @@ log = logging.getLogger(__name__)
 
 JOB_PREFIX = "job-"
 SYNC_INTERVAL_SEC = 30
+# The threads of what takes a moment and must be on time: the sync and the reminders. The sessions have the
+# default ones, and on a Monday at 07:00 they fill them for a long while.
+QUICK = "quick"
 
 
 def timezone():
@@ -37,9 +42,11 @@ def fingerprint(job: Job) -> str:
     return f"{job.trigger}:{job.schedule}:{job.misfire_grace_sec}"
 
 
-def build_trigger(job: Job) -> IntervalTrigger | CronTrigger:
+def build_trigger(job: Job) -> IntervalTrigger | CronTrigger | DateTrigger:
     if job.trigger == Job.Trigger.INTERVAL:
         return IntervalTrigger(seconds=int(job.schedule), timezone=timezone())
+    if job.trigger == Job.Trigger.ONCE:
+        return DateTrigger(datetime.fromisoformat(job.schedule))
     return CronTrigger.from_crontab(job.schedule, timezone=timezone())
 
 
@@ -70,8 +77,8 @@ def sync_jobs(scheduler) -> dict[str, int]:
             scheduler.remove_job(scheduled.id)
             removed += 1
             continue
-        current_fingerprint = scheduled.args[1] if len(scheduled.args) >= 2 else None
-        if current_fingerprint != fingerprint(job):
+        # The row's id too: one that was deleted and made again under its name between two syncs is another row.
+        if list(scheduled.args) != [job.pk, fingerprint(job)]:
             _add(scheduler, job, should_replace=True)
             replaced += 1
 
@@ -112,6 +119,8 @@ def _add(scheduler, job: Job, should_replace: bool = False) -> None:
         replace_existing=should_replace,
         coalesce=True,
         max_instances=1,
-        misfire_grace_time=job.misfire_grace_sec,
+        # A one-time job has no next time to wait for: it runs however late it is.
+        misfire_grace_time=None if job.trigger == Job.Trigger.ONCE else job.misfire_grace_sec,
+        executor=QUICK if job.kind == Job.Kind.REMINDER else "default",
         **add_job_kwargs,
     )

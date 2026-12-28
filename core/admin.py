@@ -17,9 +17,9 @@ from .models import Alert, Assessment, Focus, Observation, Tracker, Widget
 
 
 class TrackerForm(forms.ModelForm):
-    cadence = forms.ChoiceField(
-        choices=[(word, word) for word in kinds.CADENCES], initial="daily",
-        help_text="How often its sessions run. A kind's fixed schedules (a country's desk, a topic's Monday judge) stay.")
+    cadence = forms.CharField(
+        initial="daily",
+        help_text=f"How often its sessions run: {', '.join(kinds.CADENCES)}, or a crontab such as '0 18 * * wed'. A kind's fixed schedules (a country's desk, a topic's Monday judge) stay.")
 
     class Meta:
         model = Tracker
@@ -29,6 +29,15 @@ class TrackerForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if self.instance.pk:
             self.fields["cadence"].initial = tools.cadence_of(self.instance) or "weekly"
+
+    def clean_cadence(self):
+        cadence = self.cleaned_data["cadence"]
+        if "cadence" in self.changed_data or not self.instance.pk:
+            try:
+                kinds.schedule_of(cadence)
+            except ValueError as problem:
+                raise forms.ValidationError(str(problem))
+        return cadence
 
     def clean(self):
         cleaned = super().clean()
@@ -54,7 +63,7 @@ class TrackerAdmin(admin.ModelAdmin):
         if not change:
             tracker.view = kinds.get(tracker.kind).VIEW
         tracker.save()
-        tools.sync_jobs(tracker, form.cleaned_data["cadence"])
+        tools.sync_jobs(tracker, form.cleaned_data["cadence"] if not change or "cadence" in form.changed_data else None)
 
     @admin.display(description="prompts")
     def prompts(self, tracker):

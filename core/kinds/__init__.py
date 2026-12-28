@@ -11,6 +11,8 @@ import datetime
 import re
 from importlib import import_module
 
+from scheduler import crontab
+
 NAMES = ("topic", "country_risk", "stock", "practice", "campaign")
 # The two kinds of Guy's own life; they share a screen and have no schedule.
 LIFE = ("practice", "campaign")
@@ -21,6 +23,20 @@ CADENCES = {
     "daily": "0 7 * * *",
     "weekly": "0 7 * * mon",
 }
+
+
+def schedule_of(cadence: str) -> str:
+    """The crontab of a cadence: one of the words, or a crontab of its own, hourly at most
+    since every run is a session."""
+    if cadence in CADENCES:
+        return CADENCES[cadence]
+    try:
+        schedule = crontab.check(cadence)
+        if not schedule.split()[0].isdigit():
+            raise ValueError("a tracker runs once an hour at most, so the minute is one number")
+    except ValueError as problem:
+        raise ValueError(f"cadence must be one of {', '.join(CADENCES)}, or a crontab: {problem}")
+    return schedule
 
 
 def choices() -> list[tuple[str, str]]:

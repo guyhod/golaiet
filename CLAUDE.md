@@ -116,7 +116,8 @@ core/        Tracker, Observation, Assessment, Alert, Widget, Focus, widgets.py 
              standing.py (what this database is: the copy's mark and the scheduler's lock), backup.py (one dump, with its counts),
              restore.py (the statements on whole databases), management/commands/backup_db.py and pull_db.py (a dump in: a copy, or a takeover)
 scheduler/   Job, JobRun, jobs.py (rows→APScheduler), dispatcher.py, run_scheduler, seed_jobs,
-             scripts/ (jobs without a session: heartbeat with its outside call, prices, backup: the nightly dump)
+             scripts/ (jobs without a session: heartbeat with its outside call, prices, backup: the nightly dump, reminder: a text sent at its time),
+             crontab.py (the check of a schedule a person asked for)
 chat/        Conversation, Message, telegram.py (send + getUpdates), poller.py, alerts.py (delivery),
              door.py (the MCP server other agents reach at /mcp), pairing.py (letting one in by a code the admin approves) and mcp_agents.py (their tokens, messages and the listener that answers),
              management/commands/agent_door.py and add_mcp_agent.py

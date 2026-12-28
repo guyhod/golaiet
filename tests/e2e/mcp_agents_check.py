@@ -1,7 +1,7 @@
 """Another agent's conversation through the whole running stack, run inside the end-to-end stack's
 scheduler container (`python -m tests.e2e.mcp_agents_check`): a token is made, a message goes in by the
 door, the scheduler hears of it at once and answers it with the (fake) CLI,
-and the reply waits until the agent collects it. Then an agent is paired, used, renewed and disconnected. MCP_AGENTS_CHECK_URL names another address."""
+and the reply waits until the agent collects it. Then the admin's own agent asks for a reminder, which reaches Telegram, and an agent is paired, used, renewed and disconnected. MCP_AGENTS_CHECK_URL names another address."""
 import json
 import os
 import time
@@ -13,12 +13,14 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 
 import httpx  # noqa: E402
+from django.conf import settings  # noqa: E402
 from django.core.management import call_command  # noqa: E402
 
 from chat import pairing  # noqa: E402
 from chat.mcp_agents import LOOK_AGAIN_SEC, disconnect  # noqa: E402
 from chat.models import MCPAgent  # noqa: E402
 from core.models import Focus  # noqa: E402
+from scheduler.jobs import SYNC_INTERVAL_SEC  # noqa: E402
 
 ADDRESS = os.environ.get("MCP_AGENTS_CHECK_URL", "http://door:8004/mcp")
 
@@ -71,15 +73,29 @@ def answer_to(token: str, text: str) -> str:
     raise AssertionError(f"no answer to {text!r}")
 
 
-def check_the_screen() -> None:
+def check_the_screen(token: str) -> None:
     """The admin asks his agent, the agent asks Golaiet to show it, and the dashboard's focus moves."""
-    token = token_of("speaker", about="Speaks for the admin.", speaks_for_admin=True)
     assert answer_to(token, "Show screen board") == "The board is on screen."
     assert Focus.current().view == "board"
     assert answer_to(token, "Show everything") == "Showing everything."
     assert Focus.current().view == "overview"
-    MCPAgent.objects.filter(name="speaker").update(enabled=False)
     print("mcp_agents: the agent that speaks for the admin moved the dashboard")
+
+
+def check_the_admins_agent() -> None:
+    """A reminder is asked for through the agent that speaks for the admin; it rings in Telegram, once."""
+    token = token_of("own", about="The admin's own agent.", speaks_for_admin=True)
+    call(token, "send_message", text="Remind Water the plants")
+    began, rang = time.monotonic(), []
+    while not rang and time.monotonic() - began < SYNC_INTERVAL_SEC + 30:
+        time.sleep(1)
+        rang = [sent["text"] for sent in httpx.get(f"{settings.TELEGRAM_API_BASE}/test/outbound").json() if "Water the plants" in sent["text"]]
+    assert rang == ["⏰ Water the plants"], rang
+    [answered] = call(token, "read_messages")["messages"]
+    assert answered["text"] == "I will remind you: Water the plants."
+    print(f"mcp_agents: a reminder asked for through the admin's agent reached Telegram in {time.monotonic() - began:.1f} s")
+    check_the_screen(token)
+    disconnect(MCPAgent.objects.get(name="own"))   # the scenarios after this one have no such agent
 
 
 def main() -> None:
@@ -97,8 +113,8 @@ def main() -> None:
     assert messages[0]["answers_message_id"] == sent["message_id"]
     assert call(token, "read_messages")["messages"] == []
     print(f"mcp_agents: a message through {ADDRESS} was answered in {time.monotonic() - began:.1f} s and collected once")
+    check_the_admins_agent()
     check_the_pairing()
-    check_the_screen()
 
 
 if __name__ == "__main__":
