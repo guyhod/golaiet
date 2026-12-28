@@ -81,7 +81,7 @@ until a failed send is actually observed.
 
 ### job
 tracker FK (nullable) · kind (`reply` / `collect` / `assess` / `digest` /
-`heartbeat`) · trigger (`cron` / `interval` / `manual`) · schedule ·
+`heartbeat`) · trigger (`cron` / `interval` / `once` / `manual`) · schedule ·
 target (dotted path for scripts, `agent` for a session) · params JSON ·
 market_hours_only · enabled · next_run_at · conversation FK (reply jobs)
 
@@ -195,8 +195,21 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `raise_alert(slug, level, text)` | for judgment-based alerts outside the level rule; returns the open alert at the same level |
 | `set_focus(slug?, view_params?, note?)` | no slug clears to the overview |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
+| `create_reminder(slug, text, at?, repeat?)` | a text sent to the admin at one time, or repeating by a crontab; `list_reminders()`, `update_reminder(…)` and `delete_reminder(slug)` beside it |
 | `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations |
 | `add_note(slug, text)` | appends one dated line to the lane's own file in the vault, when Guy asks for a note; the only write outside the database |
+
+A cadence is `hourly`, `daily`, `weekly` or a crontab in the admin's time
+zone, once an hour at most. It moves a tracker's collect jobs; a kind's fixed
+schedules stay (a topic is judged on Mondays).
+
+A reminder is a `job` row of kind `reminder` and no tracker: its text in
+`params`, trigger `cron` or `once`. `scheduler/scripts/reminder.py` sends it
+to Telegram with no session, and to the agent the admin talks through only
+when there is no Telegram, since that agent does not ring. One that did not
+land is sent again by the heartbeat. A one-time reminder runs however late
+the scheduler is and is switched off after it. Reminders and the sync have
+threads of their own, so that sessions that fill the others do not hold them.
 
 Reply sessions get all tools plus WebSearch/WebFetch. The Friday brief runs
 on the same session with the three read tools only (`list_trackers`,
@@ -234,7 +247,7 @@ goes through the Django ORM, in whichever process it happens.
 
 The MCP server is not a wrapper around Django. It **is** a Django process,
 the same code and settings as `web` and `scheduler`, whose only job is to
-expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`) to the CLI over a pipe.
+expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders) to the CLI over a pipe.
 
 ```
 Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [ORM → Postgres]

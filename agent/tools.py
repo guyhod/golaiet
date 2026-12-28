@@ -1,4 +1,4 @@
-"""The eleven functions the agent may call. Registered as MCP
+"""The fifteen functions the agent may call. Registered as MCP
 tools by `manage.py mcp_tools`; name, docstring and type hints become the tool
 name, description and schema the model sees. Each call is one short unit of
 ORM work; provenance (which run, which message) comes from the environment the
@@ -6,13 +6,12 @@ runner put in the per-run MCP config."""
 from __future__ import annotations
 
 import os
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from apscheduler.triggers.cron import CronTrigger
 from django.conf import settings
-from django.core.validators import URLValidator
+from django.core.validators import URLValidator, validate_slug
 from django.utils import timezone
 
 from chat import mcp_agents
@@ -20,7 +19,8 @@ from chat.models import Message, MCPAgent
 from core import kinds, life
 from core.kinds import practice
 from core.models import Alert, Assessment, Focus, Observation, Tracker
-from scheduler.models import Job
+from scheduler import crontab
+from scheduler.models import Job, JobRun
 
 
 def _run_id() -> int | None:
@@ -113,17 +113,20 @@ def _gap(observation: Observation) -> dict:
 
 
 def _cadence_jobs(tracker: Tracker):
-    """The tracker's jobs that follow the cadence word: a kind's fixed schedules
+    """The tracker's jobs that follow the cadence: a kind's fixed schedules
     (the topic judge an hour after the Monday collect) are not among them."""
-    return tracker.jobs.filter(schedule__in=list(kinds.CADENCES.values()))
+    following = [f"{spec['kind']}:{tracker.slug}" for spec in kinds.get(tracker.kind).jobs(tracker.subject)
+                 if not spec.get("schedule")]
+    return tracker.jobs.filter(name__in=following)
 
 
 def cadence_of(tracker: Tracker) -> str | None:
+    """The word for the tracker's schedule, or its crontab when no word says it."""
     job = _cadence_jobs(tracker).first() or tracker.jobs.first()
     if job is None:
         return None
-    for word, crontab in kinds.CADENCES.items():
-        if crontab == job.schedule:
+    for word, schedule in kinds.CADENCES.items():
+        if schedule == job.schedule:
             return word
     return job.schedule
 
@@ -139,28 +142,29 @@ def _parse_when(value: str, label: str) -> datetime:
     return parsed
 
 
-def sync_jobs(tracker: Tracker, cadence: str) -> list[dict]:
+def sync_jobs(tracker: Tracker, cadence: str | None = None) -> list[dict]:
     """The tracker's jobs as its kind derives them from the subject, at the cadence:
     missing ones are created (at the cadence, or the spec's own schedule), ones the
     subject no longer calls for are deleted (a country whose desk is dropped loses
-    the daily session), and the ones that follow the cadence word move to it. The
+    the daily session), and the ones that follow the cadence move to it, or stay when
+    none is given. The
     agent's create and update tools and the admin's tracker form all go through here."""
-    if cadence not in kinds.CADENCES:
-        raise ValueError(f"cadence must be one of {', '.join(kinds.CADENCES)}")
+    current = _cadence_jobs(tracker).first()
+    schedule = kinds.schedule_of(cadence) if cadence else current.schedule if current else kinds.CADENCES["weekly"]
     wanted = {f"{spec['kind']}:{tracker.slug}": spec for spec in kinds.get(tracker.kind).jobs(tracker.subject)}
     tracker.jobs.exclude(name__in=wanted).delete()
     for name, spec in wanted.items():
         Job.objects.get_or_create(name=name, defaults=dict(
             kind=spec["kind"], tracker=tracker, trigger=Job.Trigger.CRON,
-            schedule=spec.get("schedule") or kinds.CADENCES[cadence], target=spec["target"]))
-    _cadence_jobs(tracker).update(schedule=kinds.CADENCES[cadence])
+            schedule=spec.get("schedule") or schedule, target=spec["target"]))
+    if cadence:
+        _cadence_jobs(tracker).update(schedule=schedule)
     return [{"name": job.name, "schedule": job.schedule, "first_run_at": _next_fire(job.schedule)}
             for job in tracker.jobs.order_by("name")]
 
 
-def _next_fire(crontab: str) -> str:
-    trigger = CronTrigger.from_crontab(crontab, timezone=ZoneInfo(settings.TIME_ZONE))
-    fire = trigger.get_next_fire_time(None, timezone.now())
+def _next_fire(schedule: str) -> str:
+    fire = crontab.next_fire(schedule)
     return fire.isoformat() if fire else "unknown"
 
 
@@ -204,7 +208,9 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     campaign: {"short": a short name for the map}, all optional).
     brief: standing instructions in full sentences (for a stock: the thesis; for a practice: what counts as an
     event and how it is dated).
-    cadence: hourly, daily or weekly (stock news: daily; prices tick on their own every 15 minutes). A practice
+    cadence: hourly, daily, weekly, or, when he names an hour or a day, a crontab in his time zone, 'minute hour
+    day-of-month month day-of-week' with the days by name ('0 18 * * wed', '30 9 * * sun,tue'), once an hour at most;
+    a topic is judged on Mondays whatever its cadence (stock news: daily; prices tick on their own every 15 minutes). A practice
     and a campaign have no schedule and ignore it.
     Creates the tracker and its jobs; returns when the first run is. For a practice or a campaign the result
     carries on_board: false means it is recorded and not drawn (the pulse row and the map are full, or a lane
@@ -214,8 +220,7 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     kind_module = kinds.get(kind)
     _agent_subject(kind_module, subject, {})
     subject = kind_module.validate_subject(subject)
-    if cadence not in kinds.CADENCES:
-        raise ValueError(f"cadence must be one of {', '.join(kinds.CADENCES)}")
+    kinds.schedule_of(cadence)
     if not brief.strip():
         raise ValueError("brief must not be empty")
     tracker = Tracker.objects.create(slug=slug, title=title, kind=kind, subject=subject, brief=brief.strip(),
@@ -227,10 +232,11 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
 def update_tracker(slug: str, brief: str | None = None, cadence: str | None = None, status: str | None = None,
                    subject: dict | None = None, title: str | None = None) -> dict:
     """Change an existing tracker: a new brief (replaces the old one in full), a new cadence
-    (hourly, daily, weekly; a practice and a campaign have none), its status (active; paused: off the board,
+    (hourly, daily, weekly or a crontab, as in create_tracker; a practice and a campaign have none), its status (active; paused: off the board,
     still recorded; archived), a new subject (the kind's fields in full, e.g. a stock's new good_below, a
     country's desk lenses; for a practice or a campaign only the fields that change, null to remove one), or a
-    new title (a practice is renamed when its definition changes). Omitted fields are untouched."""
+    new title (a practice is renamed when its definition changes). Omitted fields are untouched. With a new
+    subject or cadence the result carries jobs: when each runs next."""
     tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
     changed = []
@@ -258,15 +264,13 @@ def update_tracker(slug: str, brief: str | None = None, cadence: str | None = No
         tracker.status = status
         changed.append("status")
     if cadence is not None:
-        if cadence not in kinds.CADENCES:
-            raise ValueError(f"cadence must be one of {', '.join(kinds.CADENCES)}")
+        kinds.schedule_of(cadence)
         if not kind_module.jobs(kind_module.validate_subject(tracker.subject)):
             raise ValueError(f"a {tracker.kind} has no schedule: nothing runs for it, so it has no cadence to change")
         changed.append("cadence")
     tracker.save()
-    if subject is not None or cadence is not None:
-        sync_jobs(tracker, cadence or cadence_of(tracker) or "weekly")
-    return dict(_tracker_dict(tracker), changed=changed)
+    jobs = {"jobs": sync_jobs(tracker, cadence)} if subject is not None or cadence is not None else {}
+    return dict(_tracker_dict(tracker), changed=changed, **jobs)
 
 
 def record_observation(slug: str, observed_at: str, source_url: str, summary: str, payload: dict | None = None) -> dict:
@@ -438,5 +442,96 @@ def message_agent(name: str, text: str) -> dict:
     return {"agent": agent.name, "message_id": written.pk, "last_seen_at": _local(agent.last_seen_at) if agent.last_seen_at else None}
 
 
+def _reminder(slug: str) -> Job:
+    found = Job.objects.filter(kind=Job.Kind.REMINDER, name=f"reminder:{slug}").first()
+    if found is None:
+        raise ValueError(f"no reminder is named {slug!r}; list_reminders has the names")
+    return found
+
+
+def _reminder_time(at: str | None, repeat: str | None) -> dict:
+    """The job's trigger and schedule for a reminder's time."""
+    if bool(at) == bool(repeat):
+        raise ValueError("give at for one time, or repeat for a repeating reminder, and not both")
+    if repeat:
+        return {"trigger": Job.Trigger.CRON, "schedule": crontab.check(repeat)}
+    due = _parse_when(at, "at")
+    if "T" not in at.upper() and " " not in at.strip():
+        raise ValueError(f"at needs an hour as well as a day, got {at!r}")
+    if due <= timezone.now():
+        raise ValueError(f"{_local(due)} has passed: it is {_local(timezone.now())} now")
+    return {"trigger": Job.Trigger.ONCE, "schedule": _local(due)}
+
+
+def _reminder_dict(job: Job) -> dict:
+    once = job.trigger == Job.Trigger.ONCE
+    return {
+        "slug": job.name.removeprefix("reminder:"), "text": job.params["text"],
+        "repeat": None if once else job.schedule,
+        "next_at": None if not job.enabled else job.schedule if once else _next_fire(job.schedule),
+        "last_sent_at": _local(job.last_run) if job.last_run and job.last_status == JobRun.Status.DONE else None,
+        "last_not_delivered": job.last_status == JobRun.Status.FAILED,
+    }
+
+
+def create_reminder(slug: str, text: str, at: str | None = None, repeat: str | None = None) -> dict:
+    """Send the admin a text at a time he names; nothing is looked up or judged then, the text goes out as it is.
+    It arrives in Telegram, also when he asks through an agent (with no Telegram it waits with that agent).
+    slug: short, lowercase, hyphens (take-pills). text: what he will read, complete in itself, in his language.
+    Give one of the two: at, for one time, an ISO datetime with the hour in his time zone (2026-03-01T17:00);
+    or repeat, a crontab in his time zone, 'minute hour day-of-month month day-of-week', with the days by name,
+    separated by commas ('0 20 * * *' every evening, '30 9 * * sun,tue'). When he names no hour, ask.
+    The result's next_at is when it goes out: name it in the reply."""
+    validate_slug(slug)
+    if not text.strip():
+        raise ValueError("text must not be empty")
+    when = _reminder_time(at, repeat)
+    name = f"reminder:{slug}"
+    if Job.objects.filter(name=name, enabled=True).exists():
+        raise ValueError(f"reminder {slug!r} already exists; use update_reminder, or another slug")
+    Job.objects.filter(name=name).delete()   # a one-time reminder that was sent
+    return _reminder_dict(Job.objects.create(name=name, kind=Job.Kind.REMINDER, params={"text": text.strip()},
+                                             target="scheduler.scripts.reminder.run", **when))
+
+
+def list_reminders() -> list[dict]:
+    """The admin's reminders: the ones to come, and the one-time ones sent in the last two days (next_at is
+    empty). repeat: the crontab of a repeating one. last_not_delivered: it did not land and is being sent again."""
+    recent = Job.objects.filter(kind=Job.Kind.REMINDER).exclude(enabled=False, last_run__lt=timezone.now() - timedelta(days=2))
+    return [_reminder_dict(job) for job in recent.order_by("name")]
+
+
+def update_reminder(slug: str, text: str | None = None, at: str | None = None, repeat: str | None = None) -> dict:
+    """Change a reminder's text, or its time: at or repeat as in create_reminder, and either replaces the time it
+    had. A one-time reminder that was sent goes out again at the new time ("remind me again in an hour").
+    Omitted fields are untouched."""
+    job = _reminder(slug)
+    changes = {}
+    if text is not None:
+        if not text.strip():
+            raise ValueError("text must not be empty")
+        changes["params"] = {"text": text.strip()}
+    if at or repeat:
+        # next_run_time is emptied: a scheduler that starts before its next sync would take up the old time from it.
+        # last_status too: the one that did not land gives way to the new time.
+        changes.update(_reminder_time(at, repeat), enabled=True, next_run_time=None, last_status="")
+    elif not job.enabled:
+        raise ValueError(f"reminder {slug!r} was already sent; give it a new time")
+    if not changes:
+        raise ValueError("nothing to change: give text, at or repeat")
+    Job.objects.filter(pk=job.pk).update(**changes)
+    job.refresh_from_db()
+    return _reminder_dict(job)
+
+
+def delete_reminder(slug: str) -> dict:
+    """Remove a reminder for good, when the admin asks for it."""
+    job = _reminder(slug)
+    removed = _reminder_dict(job)
+    job.delete()
+    return {"deleted": removed["slug"], "text": removed["text"]}
+
+
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
-       record_assessment, raise_alert, set_focus, add_note, message_agent)
+       record_assessment, raise_alert, set_focus, add_note, message_agent,
+       create_reminder, list_reminders, update_reminder, delete_reminder)

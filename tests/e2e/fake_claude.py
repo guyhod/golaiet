@@ -12,6 +12,7 @@ same thing every time.
     Mark <title> <level>                  record_assessment at that level
     Practice <title>                      create_tracker (practice kind, a gap)
     Did <title>                           record_observation on the day the message was sent
+    Remind <text>                         create_reminder, once, a few seconds from now
     Lane <title>: <station>               create_tracker (campaign kind), the fact, then the lane's first state
 
 Any other prompt (a collect or assess session) does nothing and says so. A
@@ -24,6 +25,7 @@ import re
 import subprocess
 import sys
 import uuid
+from datetime import datetime, timedelta, timezone
 
 CADENCES = ("hourly", "daily", "weekly")
 
@@ -50,6 +52,10 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
         return "create_tracker", {"slug": slug_of(title), "title": title, "kind": "practice",
                                   "subject": {"color": "red", "started": sent_day},
                                   "brief": "Any time it happens counts."}, f"{title} is a practice."
+    if words and words[0].lower() == "remind":
+        text = " ".join(words[1:])
+        due = datetime.now(timezone.utc) + timedelta(seconds=5)
+        return "create_reminder", {"slug": slug_of(text), "text": text, "at": due.isoformat()}, f"I will remind you: {text}."
     if words and words[0].lower() == "did":
         title = " ".join(words[1:])
         return "record_observation", {"slug": slug_of(title), "observed_at": sent_day, "source_url": "",
