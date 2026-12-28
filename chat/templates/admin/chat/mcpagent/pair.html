@@ -8,22 +8,7 @@
   <p>An agent that calls itself <strong>{{ asking.client_id }}</strong> asks to connect.
      It asked on {{ asking.created_at|date:"Y-m-d H:i" }}, from the address {{ asking.address|default:"unknown" }}.</p>
   <p><strong>If you did not just ask an agent of yours to connect, refuse.</strong> The name is the agent's own word.</p>
-  <h2>What a new agent will be able to do</h2>
-  <ul>
-    <li>Send Golaiet questions and collect the answers.</li>
-    <li>Reach what is tracked, without the life trackers.</li>
-  </ul>
-  <p>It changes nothing, does not speak for you, and gets neither your alerts nor the Friday brief. You can disconnect it at any time, in the list of MCP agents.</p>
-  <p>One that is already here gets back what it had. The list says which one has full access.</p>
-  <fieldset class="module aligned">
-  {% for field in form %}
-    <div class="form-row">{{ field.errors }}{{ field.label_tag }} {{ field }}<div class="help">{{ field.help_text }}</div></div>
-  {% endfor %}
-  </fieldset>
-  <div class="submit-row">
-    <button type="submit" class="button default" name="answer" value="approve">Approve</button>
-    <button type="submit" class="button" name="answer" value="reject" formnovalidate>Refuse</button>
-  </div>
+  {% include "admin/chat/mcpagent/answer.html" with back="One that is already here gets back what it had. The list says which one has full access." %}
 {% else %}
   <p>Type the code your agent showed you.</p>
   <p><input type="text" name="code" aria-label="Code" placeholder="XXXX-XXXX" maxlength="12" autofocus required>

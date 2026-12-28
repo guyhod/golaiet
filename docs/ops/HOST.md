@@ -111,7 +111,16 @@ name takes no Access application. In order:
    That page's address comes from the first of `DJANGO_CSRF_TRUSTED_ORIGINS`,
    so whoever asks the door for a code learns the dashboard's public name;
    the Access application and the admin's login stand in front of it.
-5. Any other agent gets a token made by hand. The one the admin talks
+5. An agent that signs in through the browser (the Claude apps, Claude
+   Duet) needs `DOOR_URL=https://<the agents' name>` in the host's `.env`,
+   then `docker compose up -d` for the door and the web. In Claude's
+   settings a custom connector is added with the address
+   `https://<the agents' name>/mcp`, with nothing under the advanced
+   settings. The browser opens the admin's login and then the page that
+   asks; the name typed there is what Golaiet calls the agent. An agent that
+   is to write component types is then marked in the list of MCP agents
+   (`writes_component_types`).
+6. Any other agent gets a token made by hand. The one the admin talks
    through gets full access with it, or later in the list of MCP agents:
 
 ```bash
@@ -122,11 +131,13 @@ docker compose exec scheduler python manage.py add_mcp_agent <name> --about "<wh
 claude mcp add --transport http golaiet https://<the agents' name>/mcp --header "Authorization: Bearer <the token>"
 ```
 
-An agent has to be able to send a fixed header. Claude Code can. In the
-Claude apps (web, desktop, phone) request headers are a beta that not every
-account has; without it, and in a ChatGPT plugin, they connect only by an
-OAuth sign-in through the browser, which the door does not have: a pairing
-is not that.
+A token made by hand needs an agent that can send a fixed header. Claude Code
+can. A ChatGPT plugin signs in through the browser too, and is not let in
+yet: the clients that are answered are named in `chat/signin.py`.
+
+The admin's login takes five failed tries from one address in 15 minutes.
+Whoever locked himself out waits, or clears them on the host:
+`docker compose exec web python manage.py shell -c "from chat.models import FailedLogin; FailedLogin.objects.all().delete()"`.
 
 SSH over the tunnel reaches the host's own login, so the host takes keys
 alone (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). The Mac

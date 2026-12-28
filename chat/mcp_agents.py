@@ -85,17 +85,25 @@ def give_full_access(agent: MCPAgent) -> None:
     """From now on it speaks for the admin. Raises ValueError with why not."""
     if not agent.enabled:
         raise ValueError(f"{agent} is turned off")
+    if agent.writes_component_types:
+        raise ValueError(f"{agent} writes component types, and that agent reaches no data: turn that off first")
     if MCPAgent.admins() not in (None, agent):
         raise ValueError(f"{MCPAgent.admins()} already speaks for the admin: turn that off first")
     MCPAgent.objects.filter(pk=agent.pk).update(speaks_for_admin=True)
-    # Its session was told that it only answers questions: the next message opens a new one.
+    forget_session(agent)
+
+
+def forget_session(agent: MCPAgent) -> None:
+    """The next message opens a new session. For an agent whose standing changed: the one it had was told
+    other rules, and holds what those let it see."""
     Conversation.objects.filter(mcp_agent=agent).update(session_id="")
 
 
 def set_tokens(agent: MCPAgent, **tokens) -> None:
     """What opens the door for it from now on. What is not named is emptied,
-    and a pairing that was approved for it and not collected yet no longer counts."""
+    and a pairing or a sign-in that was approved for it and not collected yet no longer counts."""
     agent.pairing_set.all().delete()
+    agent.signin_set.all().delete()
     fields = ["token_hash", "token_expires_at", "refresh_family", "refresh_hash", "replaced_refresh_hash", "refresh_expires_at"]
     for field in fields:
         setattr(agent, field, tokens.get(field))

@@ -26,6 +26,7 @@ same thing every time.
     Widen component <title> to <columns>  update_component, to that width
     Remove component <title>              remove_component
     Undo the dashboard                    list_dashboard_versions, then restore_dashboard to before the last change
+    Request <type>: <what it draws>       request_component_type
     Mark <title> <level>                  record_assessment at that level
     Practice <title>                      create_tracker (practice kind, a gap)
     Did <title>                           record_observation on the day the message was sent
@@ -190,6 +191,9 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
         return "remove_component", {"slug": slug_of(title)}, f"{title} is off its page."
     if head == "undo the":
         return [("list_dashboard_versions", {}), ("restore_dashboard", {"version": PREVIOUS_ID})], "The dashboard is as it was."
+    if words and words[0].lower() == "request":
+        name, _, draws = " ".join(words[1:]).partition(": ")
+        return "request_component_type", {"name": name, "draws": draws, "needs": {"at": "the day"}}, f"The type {name} was asked for."
     if words and words[0].lower() == "mark":
         title, level = " ".join(words[1:-1]), words[-1].lower()
         return "record_assessment", {"slug": slug_of(title), "state": {"level": level},

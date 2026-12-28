@@ -27,6 +27,9 @@ class MCPAgent(models.Model):
     speaks_for_admin = models.BooleanField(default=False, help_text="The admin talks with Golaiet through this agent: full access, and "
                                            "it gets the alerts and the Friday brief. One agent at most. Off: questions only, "
                                            "and nothing of the life trackers.")
+    writes_component_types = models.BooleanField(default=False, help_text="Golaiet asks this agent for a component type that the "
+                                                 "dashboard lacks, and it answers with a pull request. One agent at most. It then "
+                                                 "reaches nothing that is tracked, not even by asking.")
     last_seen_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -35,7 +38,13 @@ class MCPAgent(models.Model):
         verbose_name = "MCP agent"
         constraints = [models.UniqueConstraint(fields=["speaks_for_admin"], condition=models.Q(speaks_for_admin=True, enabled=True),
                                                name="one_agent_speaks_for_admin",
-                                               violation_error_message="Another agent already speaks for the admin: turn that off first.")]
+                                               violation_error_message="Another agent already speaks for the admin: turn that off first."),
+                       models.UniqueConstraint(fields=["writes_component_types"], condition=models.Q(writes_component_types=True, enabled=True),
+                                               name="one_agent_writes_component_types",
+                                               violation_error_message="Another agent already writes component types: turn that off first."),
+                       models.CheckConstraint(condition=~models.Q(speaks_for_admin=True, writes_component_types=True),
+                                              name="who_writes_component_types_does_not_speak_for_admin",
+                                              violation_error_message="The agent that speaks for the admin cannot be the one that writes component types.")]
 
     def __str__(self):
         return self.name
@@ -67,6 +76,29 @@ class Pairing(models.Model):
 
     def __str__(self):
         return f"{self.client_id} ({self.status})"
+
+
+class SignIn(models.Model):
+    """A sign-in through the browser that the admin approved, until the agent trades its code for a token
+    (chat/signin.py). Minutes long, and gone at the first use."""
+    code_hash = models.CharField(max_length=64, unique=True)
+    client_id = models.CharField(max_length=200)
+    redirect_uri = models.CharField(max_length=500)
+    code_challenge = models.CharField(max_length=43, help_text="The hash of a secret that only the client that asked can show (PKCE).")
+    agent = models.ForeignKey(MCPAgent, on_delete=models.CASCADE, help_text="Who it was approved as.")
+    expires_at = models.DateTimeField()
+
+    def __str__(self):
+        return f"{self.client_id} as {self.agent}"
+
+
+class FailedLogin(models.Model):
+    """A try at the admin's login that did not succeed (chat/login.py). Kept for as long as it counts."""
+    address = models.GenericIPAddressField(help_text="Where it came from; of an IPv6 one, its network.")
+    at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.address} {self.at:%Y-%m-%d %H:%M}"
 
 
 class Conversation(models.Model):
@@ -115,3 +147,23 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.direction} {self.created_at:%Y-%m-%d %H:%M}: {self.text[:60]}"
+
+
+class ComponentTypeRequest(models.Model):
+    """A component type that Golaiet asked the coding agent for (chat/coding_agent.py). It is a description
+    and holds no data: it ends up in a public repository. Answered once a type of that name exists."""
+    name = models.SlugField(max_length=30)
+    draws = models.TextField(help_text="What the component shows, in words.")
+    config = models.JSONField(default=dict, help_text="Each setting it takes, with a sentence.")
+    needs = models.JSONField(default=dict, help_text="Each column its source must have, with a sentence.")
+    takes = models.JSONField(default=dict, help_text="Each column its source may have, with a sentence.")
+    message = models.OneToOneField(Message, on_delete=models.CASCADE, related_name="+", help_text="The message that carries it to the agent.")
+    asked_by_message = models.ForeignKey(Message, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                         help_text="The message that asked for it.")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.name

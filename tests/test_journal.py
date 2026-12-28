@@ -209,3 +209,10 @@ def test_an_agent_that_does_not_speak_for_the_admin_knows_of_no_journal(monkeypa
         rows("observations", "all", {"h": "payload.hours"})
     with pytest.raises(Tracker.DoesNotExist):
         tools.get_tracker("sleep")
+
+
+def test_a_request_to_the_coding_agent_does_not_name_a_journal():
+    journal("piano", SLEEP)
+    MCPAgent.objects.create(name="coder", writes_component_types=True)
+    with pytest.raises(ValueError, match="the request says 'Piano'"):
+        tools.request_component_type("dial", "A dial of the hours of piano", {}, {"value": "the number"})
