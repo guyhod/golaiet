@@ -142,7 +142,7 @@ def test_the_life_trackers_do_not_exist_for_an_agent(tracker, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_full_access_is_settled_when_the_agent_is_made(admin_client, settings):
+def test_full_access_is_not_changed_by_the_edit_page(admin_client, settings):
     settings.STORAGES = {"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
     first, asks = connect("first", speaks_for_admin=True), connect("asks")
     for agent in (first, asks):   # a form that tries to turn each into the other, and to rename it

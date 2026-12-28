@@ -111,8 +111,8 @@ name takes no Access application. In order:
    That page's address comes from the first of `DJANGO_CSRF_TRUSTED_ORIGINS`,
    so whoever asks the door for a code learns the dashboard's public name;
    the Access application and the admin's login stand in front of it.
-5. Any other agent gets a token made by hand, and the one the admin talks
-   through always does:
+5. Any other agent gets a token made by hand. The one the admin talks
+   through gets full access with it, or later in the list of MCP agents:
 
 ```bash
 docker compose exec scheduler python manage.py add_mcp_agent <name> --about "<who it is>"

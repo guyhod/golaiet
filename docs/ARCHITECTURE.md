@@ -107,8 +107,8 @@ An agent that may talk to Golaiet over MCP. name · about (one sentence, read
 with every message) · token_hash (the token itself is kept nowhere; empty:
 not connected) · token_expires_at, refresh_family, refresh_hash, replaced_refresh_hash,
 refresh_expires_at (of an agent that was paired) ·
-enabled · speaks_for_admin (one enabled agent at most, settled when it is
-made) · last_seen_at. Never deleted,
+enabled · speaks_for_admin (one enabled agent at most; given by the
+admin, never taken back from a connected agent) · last_seen_at. Never deleted,
 only turned off.
 
 ### pairing
@@ -174,7 +174,7 @@ agent ──POST /mcp, its token──▶ door: send_message ─▶ Message(in) 
                                       Message(out), read_at empty
 agent ──POST /mcp, its token──▶ door: read_messages ─▶ every message not read yet, now marked read
 ```
-1. The token names the agent. Without a known one `/mcp` serves nothing. A token is made by hand (`add_mcp_agent`) or got by pairing (`chat/pairing.py`, OAuth's device grant): the agent asks the door for a code, the admin types it in the admin site and approves, and the agent is handed a token of an hour and a refresh token. A pairing never gives an agent that speaks for the admin.
+1. The token names the agent. Without a known one `/mcp` serves nothing. A token is made by hand (`add_mcp_agent`) or got by pairing (`chat/pairing.py`, OAuth's device grant): the agent asks the door for a code, the admin types it in the admin site and approves, and the agent is handed a token of an hour and a refresh token. A new agent that was paired only asks; the admin may then give it full access in the admin site.
 2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/mcp_agents.py`) is told by Postgres and also looks at the rows every 30 s. A message nobody has taken up waits, so nothing is lost while the scheduler is down.
 3. Each agent has one conversation and one Claude session. Messages of one agent are answered in order; up to three agents are answered side by side, and none of them waits for the admin's conversation.
 4. The session of the agent that speaks for the admin reaches everything (point 7). Any other agent's session has the three read tools and nothing else, and the life trackers do not exist for it, which the tools enforce from the message's own row.

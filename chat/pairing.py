@@ -7,9 +7,10 @@ The agent's side is two addresses of the door (chat/door.py). The admin's side
 is a page of the admin site (chat/admin.py), so approving takes the admin's
 login, and nothing of the admin site is reachable by the door's public name.
 
-What a pairing gives is one scope, read: the agent asks and collects answers,
-as any agent that does not speak for the admin (agent/flows/mcp_agent_reply.py
-holds its session to that). Full access is given only by add_mcp_agent.
+What a pairing gives is one scope, read: a new agent asks and collects answers
+(agent/flows/mcp_agent_reply.py holds its session to that), and one that was
+here before goes on as what it was. Full access is never asked for by an agent:
+the admin gives it, in the list of agents or with add_mcp_agent.
 
 An access token lasts an hour and is renewed with a refresh token, which is
 replaced at each renewal and ends when it was not used for 30 days. A refresh
