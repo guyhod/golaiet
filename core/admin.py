@@ -12,8 +12,8 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 
 from agent import tools
-from . import kinds
-from .models import Alert, Assessment, Focus, Observation, Tracker
+from . import kinds, widgets
+from .models import Alert, Assessment, Focus, Observation, Tracker, Widget
 
 
 class TrackerForm(forms.ModelForm):
@@ -116,6 +116,28 @@ class AlertAdmin(admin.ModelAdmin):
     @admin.display(description="text")
     def text_short(self, alert):
         return alert.text[:100]
+
+
+class WidgetForm(forms.ModelForm):
+    class Meta:
+        model = Widget
+        fields = ("slug", "title", "kind", "trackers", "options", "wide", "position")
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("kind") and cleaned.get("trackers") is not None:
+            try:
+                cleaned["options"] = widgets.validate(cleaned["kind"], list(cleaned["trackers"]), cleaned.get("options") or {})
+            except ValueError as problem:
+                self.add_error(None, str(problem))
+        return cleaned
+
+
+@admin.register(Widget)
+class WidgetAdmin(admin.ModelAdmin):
+    form = WidgetForm
+    list_display = ("slug", "title", "kind", "position", "wide")
+    list_filter = ("kind",)
 
 
 @admin.register(Focus)

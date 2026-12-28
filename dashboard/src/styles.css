@@ -22,6 +22,13 @@
   --trend-stable: #5b6472;
   --trend-worsening: #ef4444;
   --trend-none: #303030;
+  /* Lines and bars that stand for trackers and not for levels, in fixed order. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
   --map-water: #202020;
   --map-selected: #ffffff;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -128,6 +135,9 @@ main.full > .globe { flex: 1; height: auto; min-height: 0; }
 .when { color: var(--muted); white-space: nowrap; }
 .chip { display: inline-block; margin-left: 0.6rem; padding: 0 0.45rem; border: 1px solid var(--line); border-radius: 0.3rem; }
 
+/* What a focus from a conversation points at inside a view. */
+.observations li[aria-current], .sources li[aria-current], .lens[aria-current] { outline: 2px solid var(--text); outline-offset: 0.3rem; border-radius: 0.3rem; }
+
 /* Level colour by rank; -1 is a tracker nobody has judged yet. Tiles use the
    four-step scale; the globe's legend and lens cards use the five heats. */
 .lvl--1 { --level-colour: var(--lvl-none); --heat-colour: var(--heat-none); }
@@ -156,6 +166,33 @@ main.full > .globe { flex: 1; height: auto; min-height: 0; }
 .stock .price-figures { margin: 0; }
 .stock .figure { font-size: 2rem; }
 .stock .chart { flex: none; min-height: 11rem; height: 11rem; }
+
+/* The board: widgets in the order they were given, a wide one over two columns. */
+main:has(> .board) { overflow-y: auto; }
+.board { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr)); gap: 1rem; align-items: stretch; }
+.widget { background: var(--panel); border: 1px solid var(--line); border-radius: 0.6rem; padding: 1rem 1.2rem; min-width: 0;
+          display: flex; flex-direction: column; gap: 0.6rem; }
+@media (min-width: 60rem) { .widget.wide { grid-column: span 2; } }
+.widget h2 { font-size: 1.1rem; }
+.widget h2 button { text-align: start; font-weight: inherit; }
+/* One widget over the board, large enough to read across the room. */
+.widget.enlarged { border: 0; padding: 0; background: none; gap: 1.2rem; font-size: 1.2rem; }
+.widget.enlarged .headline .figure { font-size: 7rem; }
+.widget.enlarged .chart { height: 55vh; }
+.widget .headline { display: block; }
+.widget .headline .figure { font-size: 3rem; font-weight: 600; line-height: 1.1; }
+.widget .chart { flex: none; height: 14rem; min-height: 0; }
+.widget .bars { flex: 1; min-width: 0; }
+.widget ul { list-style: none; margin: 0; padding: 0; }
+.widget .key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; font-size: 0.9rem; }
+.widget .key button { display: flex; align-items: center; gap: 0.5rem; }
+.widget .key .swatch { flex: none; width: 1rem; height: 0.2rem; border-radius: 0.1rem; }
+.widget .rows li { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+.widget .rows li:first-child { border-top: 0; }
+.widget .level-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; width: 100%; }
+.widget .rows button:hover, .widget .key button:hover, .widget .headline:hover .figure { text-decoration: underline; }
+.widget .level { color: var(--text); white-space: nowrap; }
+.widget .level::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-inline-end: 0.5rem; background: var(--level-colour); }
 
 /* The news room, in Hebrew: a desk per country, war and politics side by side; per lens the
    digest with its figure, then the items by day. */

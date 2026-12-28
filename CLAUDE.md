@@ -110,7 +110,7 @@ Three layers, and every push runs all three in GitHub Actions
 
 ```
 config/      settings, urls, wsgi
-core/        Tracker, Observation, Assessment, Alert, Focus, kinds/ (one module per tracker kind: topic, country_risk, stock,
+core/        Tracker, Observation, Assessment, Alert, Widget, Focus, widgets.py (what a widget may show, and its data), kinds/ (one module per tracker kind: topic, country_risk, stock,
              practice, campaign), life.py (the life board, built from the rows on every read),
              management/commands/import_life.py (the vault's board in, once; --check compares the two boards)
              standing.py (what this database is: the copy's mark and the scheduler's lock), backup.py (one dump, with its counts),
@@ -129,7 +129,7 @@ api/         django-ninja read-only API (health, trackers, the life board, alert
 dashboard/   Vite + React app with its own Dockerfile (node build → nginx) and nginx.conf;
              src/views/ is the view registry (feed, globe, price), src/views/globe/ the MapLibre globe,
              src/views/life/ the Life screen (view campaign_map; /life is the wall: that screen alone),
-             src/chart.tsx the ECharts component every chart view shares, src/polled.ts the one way a screen reads the API;
+             src/views/Board.tsx the board of widgets, src/chart.tsx the ECharts component every chart view shares, src/polled.ts the one way a screen reads the API;
              e2e/ the Playwright scenarios (playwright.config.ts)
 tests/       pytest-django; smoke/ (against a running stack), e2e/ (the fakes behind docker-compose.e2e.yml, and stack_check.py:
              what only the built image and a running stack can show, run inside the end-to-end stack's scheduler; mcp_agents_check.py: another agent's

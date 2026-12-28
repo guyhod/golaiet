@@ -18,6 +18,7 @@ from django.utils import timezone
 from core.kinds import level_change_alert, validate
 
 VIEW = "globe"
+VIEW_PARAMS = ("lens", "observation")
 
 # Coolest first. calm is a lens with nothing of its kind in the last year.
 LEVELS = ("calm", "dormant", "cold", "warm", "hot")
@@ -126,6 +127,11 @@ def country(iso3: str):
     if found is None:
         raise ValueError(f"subject.iso3 {iso3!r} is not an ISO 3166-1 alpha-3 code")
     return found
+
+
+def measures(subject: dict) -> dict[str, dict]:
+    """The numbers a widget can draw."""
+    return {"score": {"from": "assessment", "field": "peace_score", "unit": ""}}
 
 
 def validate_subject(subject: dict) -> dict:

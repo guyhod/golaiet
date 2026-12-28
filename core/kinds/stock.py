@@ -16,6 +16,7 @@ import re
 from core.kinds import level_change_alert, validate
 
 VIEW = "price"
+VIEW_PARAMS = ("observation",)
 LEVELS = ("watch", "opportunity")
 
 SUBJECT_SCHEMA = {"ticker": (str, True), "good_below": (float, True)}
@@ -30,6 +31,11 @@ JOBS = ({"kind": "collect", "target": "agent.flows.collect.run"},)
 
 def jobs(subject: dict) -> tuple[dict, ...]:
     return JOBS
+
+
+def measures(subject: dict) -> dict[str, dict]:
+    """The numbers a widget can draw. The listing's currency is not stored, so the price names no unit."""
+    return {"price": {"from": "observation", "field": "price", "unit": ""}}
 
 
 def validate_subject(subject: dict) -> dict:

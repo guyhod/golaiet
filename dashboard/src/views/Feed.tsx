@@ -1,12 +1,12 @@
 import type { TrackerDetail } from "../api";
-import { formatWhen } from "../api";
+import { formatWhen, trackerPath } from "../api";
 import { usePolled } from "../polled";
 import { Observations } from "./Observations";
 import type { ViewProps } from "./index";
 
 /** The generic view: latest judgment on top, then the observations with their sources. */
-export function Feed({ slug, onClose }: ViewProps) {
-  const { data: detail, error } = usePolled<TrackerDetail>(`/api/trackers/${slug}?limit=50`);
+export function Feed({ slug, params, onClose }: ViewProps) {
+  const { data: detail, error } = usePolled<TrackerDetail>(trackerPath(slug, "limit=50", params));
 
   if (error) return <p className="empty">Cannot load {slug}: {error}</p>;
   if (!detail) return <p className="empty">Loading {slug}…</p>;
@@ -36,7 +36,7 @@ export function Feed({ slug, onClose }: ViewProps) {
         )}
       </section>
 
-      <Observations observations={detail.recent_observations} evidenceIds={judged?.evidence_ids} />
+      <Observations observations={detail.recent_observations} evidenceIds={judged?.evidence_ids} shownId={params.observation} />
     </article>
   );
 }

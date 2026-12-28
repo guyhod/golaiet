@@ -23,6 +23,12 @@ export function paletteOf(levelRank: number): Palette {
     level: token(levelRank < 0 ? "--lvl-none" : `--lvl-${levelRank}`) };
 }
 
+/** The colours of a chart's lines, in their fixed order: checked together for colour blindness on --panel. */
+export function seriesColours(): string[] {
+  const style = getComputedStyle(document.documentElement);
+  return [1, 2, 3, 4, 5, 6].map((place) => style.getPropertyValue(`--series-${place}`).trim());
+}
+
 export function Chart({ option, className }: { option: ChartOption; className?: string }) {
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);

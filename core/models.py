@@ -68,7 +68,8 @@ class Tracker(models.Model):
 class Observation(models.Model):
     """A dated fact about one tracker. source_url is unique per tracker so a
     re-run cannot file the same page twice; an observation without a URL (a
-    price tick, a dictated line) is allowed and not deduplicated here."""
+    price tick, a dictated line) is allowed and not deduplicated here, and
+    neither is a topic's reading: one page is read for its number every run."""
 
     tracker = models.ForeignKey(Tracker, on_delete=models.CASCADE, related_name="observations")
     observed_at = models.DateTimeField(help_text="When the fact happened or was published, not when it was filed.")
@@ -83,7 +84,7 @@ class Observation(models.Model):
     class Meta:
         ordering = ["-observed_at"]
         constraints = [
-            models.UniqueConstraint(fields=["tracker", "source_url"], condition=~models.Q(source_url=""),
+            models.UniqueConstraint(fields=["tracker", "source_url"], condition=~models.Q(source_url="") & ~models.Q(payload__has_key="reading"),
                                     name="one_observation_per_tracker_source"),
         ]
 
@@ -141,13 +142,48 @@ class Alert(models.Model):
         return f"{self.tracker.slug} {self.level}: {self.text[:60]}"
 
 
+class Widget(models.Model):
+    """One panel of the dashboard's board: a form, and the trackers it draws. It
+    holds no figure: core.widgets reads what it shows from the trackers' rows
+    each time, and says which forms take which trackers and options. The admin
+    asks for one in a conversation, as he asks for a tracker."""
+
+    class Kind(models.TextChoices):
+        NUMBER = "number"    # one tracker's latest value, large, with its change
+        LINE = "line"        # a value over time, a line for each tracker
+        BARS = "bars"        # the latest value of several trackers side by side
+        LEVELS = "levels"    # the level each tracker was last judged at
+        LIST = "list"        # the newest observations
+
+    slug = models.SlugField(unique=True)
+    title = models.CharField(max_length=120)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    trackers = models.ManyToManyField(Tracker, related_name="widgets")
+    options = models.JSONField(default=dict, blank=True, help_text="Which number (measure), how many days, how many rows (limit), as the kind takes them.")
+    wide = models.BooleanField(default=False, help_text="Two columns instead of one.")
+    position = models.PositiveIntegerField(default=0, help_text="Place on the board, 1 first.")
+    created_by_message = models.ForeignKey("chat.Message", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                           help_text="The message that asked for this widget.")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "pk"]
+
+    def __str__(self):
+        return f"{self.kind}/{self.slug}"
+
+
 class Focus(models.Model):
     """What the dashboard shows right now: one row. A null tracker is the
-    overview of every tracker; otherwise the tracker's own view. Written by
+    overview of every tracker, or one of the screens, or one widget (view board,
+    view_params {"widget": slug}); otherwise the tracker's own view. Written by
     set_focus from a conversation, read by GET /api/focus and its stream."""
 
     SINGLETON_PK = 1
     OVERVIEW = "overview"
+    BOARD = "board"
+    # The screens a focus can name without a tracker: the dashboard's tabs (App.tsx), change both together.
+    SCREENS = ("globe", BOARD, "stocks", "news", "life", "list")
 
     tracker = models.ForeignKey(Tracker, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     view = models.CharField(max_length=30, default=OVERVIEW)
