@@ -61,7 +61,7 @@ def _observation(observation: Observation) -> dict:
 
 
 def _alert(alert: Alert) -> dict:
-    return {"id": alert.pk, "tracker": alert.tracker.slug, "level": alert.level, "text": alert.text,
+    return {"id": alert.pk, "tracker": alert.tracker.slug if alert.tracker else None, "level": alert.level, "text": alert.text,
             "created_at": alert.created_at, "delivered_at": alert.delivered_at}
 
 

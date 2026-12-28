@@ -433,7 +433,7 @@ def test_the_admin_form_goes_by_the_same_rules():
 
 # ---------------- the widgets that were there ----------------
 
-WIDGETS, LATEST = [("core", "0007_widgets")], [("core", "0009_component_sources")]
+WIDGETS, LATEST = [("core", "0007_widgets")], [("core", "0010_dashboard_versions")]
 
 
 @pytest.mark.django_db(transaction=True)

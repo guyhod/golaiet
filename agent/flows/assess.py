@@ -1,8 +1,12 @@
 """A tracker's judge: a fresh session that reads what the collector filed since
 the last judgment and records one assessment. No built-in tools at all: the
-judge works from the observations in the prompt, nothing else. Alerts the
-session raised (by the kind's level rule or raise_alert) are delivered here,
-after the CLI has exited."""
+judge works from the observations in the prompt, nothing else. It is also the
+one scheduled session that may arrange the dashboard on its own: it holds the
+trackers' rows but no web, so a page that a collector read cannot use it to
+carry them out. What it may not do there is refused in agent/tools.py.
+Alerts the session raised (by the kind's level rule or raise_alert), and the
+one about what it changed on the dashboard, are delivered here, after the CLI
+has exited."""
 from chat import alerts
 from core import kinds
 from core.models import Assessment, Tracker
@@ -10,7 +14,10 @@ from agent.flows import outcome, tracker_of
 from agent.prompts import ASSESS_SYSTEM_PROMPT as SYSTEM_PROMPT
 from agent.runner import ClaudeRunner
 
-ALLOWED_TOOLS = ["mcp__golaiet__record_assessment", "mcp__golaiet__raise_alert"]
+DASHBOARD_TOOLS = [f"mcp__golaiet__{name}" for name in (
+    "list_pages", "list_components", "list_component_types", "describe_data", "run_query", "list_dashboard_versions",
+    "add_page", "update_page", "add_component", "update_component", "remove_component")]
+ALLOWED_TOOLS = ["mcp__golaiet__record_assessment", "mcp__golaiet__raise_alert", *DASHBOARD_TOOLS]
 TOOLS: list[str] = []
 MAX_OBSERVATIONS_IN_PROMPT = 60
 

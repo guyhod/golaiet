@@ -25,6 +25,7 @@ same thing every time.
     Move component <title> to <page>      update_component, to that page
     Widen component <title> to <columns>  update_component, to that width
     Remove component <title>              remove_component
+    Undo the dashboard                    list_dashboard_versions, then restore_dashboard to before the last change
     Mark <title> <level>                  record_assessment at that level
     Practice <title>                      create_tracker (practice kind, a gap)
     Did <title>                           record_observation on the day the message was sent
@@ -159,6 +160,8 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
     if head == "remove component":
         title = " ".join(words[2:])
         return "remove_component", {"slug": slug_of(title)}, f"{title} is off its page."
+    if head == "undo the":
+        return [("list_dashboard_versions", {}), ("restore_dashboard", {"version": PREVIOUS_ID})], "The dashboard is as it was."
     if words and words[0].lower() == "mark":
         title, level = " ".join(words[1:-1]), words[-1].lower()
         return "record_assessment", {"slug": slug_of(title), "state": {"level": level},
@@ -218,7 +221,8 @@ def main() -> int:
             reply = refusal
             break
         try:
-            previous_id = json.loads(answered).get("id")
+            # A list comes back as one text for each of its items: the first is the one that is meant.
+            previous_id = json.JSONDecoder().raw_decode(answered)[0].get("id")
         except (ValueError, AttributeError):
             previous_id = None
     print(json.dumps({"result": reply, "session_id": args.resume or str(uuid.uuid4()),

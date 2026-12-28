@@ -194,6 +194,12 @@ Built in steps, each of which leaves a working system.
 4. A query in the session of an agent that does not speak for the admin returns nothing of the life trackers.
 5. A page of ten components on half a year of data is read in well under a second.
 
+**Step 8, versions, and changes that nobody asked for.** Built before steps 3 to 7. Exit test:
+1. "I don't like it, put it back" returns the screen to exactly what it was, with no reload.
+2. Going back restores every field of every page and component, and can itself be undone.
+3. A judge's run that changes the dashboard leaves one version marked as its own and one alert: what, why, and how to undo it.
+4. A scheduled run that tries to remove a page, or a component that was asked for, is refused with the reason.
+
 Next: a policy that keeps foreign code out of the browser, a chart whose every option Golaiet sets, and the fixed screens as components.
 
 ## After Phase 5: the direction (not yet a phase)

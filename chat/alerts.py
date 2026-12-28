@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from core import versions
 from core.models import Alert
 
 from . import mcp_agents, telegram
@@ -24,7 +25,9 @@ RETRY_FOR = timedelta(hours=24)
 
 
 def deliver(run) -> int:
-    """Send this run's undelivered alerts, oldest first. Returns how many landed."""
+    """Send this run's undelivered alerts, oldest first, with the one about what it changed on the dashboard by
+    itself. Returns how many landed."""
+    versions.announce(run)
     return _send(Alert.objects.filter(job_run=run))
 
 
@@ -49,6 +52,6 @@ def _send(alerts) -> int:
                 "sendMessage failed; see the scheduler log" if telegram.configured()
                 else "this database is a copy, or whether it is could not be read: a copy sends nothing" if telegram.has_credentials()
                 else "telegram not configured")
-            log.warning("alert %s for %s not delivered: %s", alert.pk, alert.tracker.slug, alert.delivery_error)
+            log.warning("alert %s for %s not delivered: %s", alert.pk, alert.tracker.slug if alert.tracker else "the dashboard", alert.delivery_error)
         alert.save(update_fields=["delivered_at", "delivery_error"])
     return sent
