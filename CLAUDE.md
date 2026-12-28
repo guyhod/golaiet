@@ -48,6 +48,10 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   over the trackers the asker may know of. The agent never writes SQL; a field
   a kind adds goes in its `STATE_FIELDS`, its `MEASURES` or its payload fields,
   and the grammar has it.
+- **Every change to a page or a component goes through `_change` of `agent/tools.py`**,
+  which keeps the version before it (`core/versions.py`). A session that has the
+  web never gets the tools that arrange the dashboard or query the rows, the
+  admin's own conversation excepted.
 - **What Golaiet says to the coding agent goes through `chat/coding_agent.py`**, which
   refuses an address, code and a life tracker's name. No other tool writes to that
   agent, and its session reads nothing that is tracked.
@@ -121,7 +125,7 @@ Three layers, and every push runs all three in GitHub Actions
 
 ```
 config/      settings, urls, wsgi
-core/        Tracker, Observation, Assessment, Alert, Page, Component, Focus, pages.py (the pages as the screen reads them), components/ (one module per component type, and series.py, what line and number share), query.py (the one query grammar: check, run, describe), source.py (a component's content: a query or written values), kinds/ (one module per tracker kind: topic, country_risk, stock,
+core/        Tracker, Observation, Assessment, Alert, Page, Component, DashboardVersion, Focus, pages.py (the pages as the screen reads them), components/ (one module per component type, and series.py, what line and number share), query.py (the one query grammar: check, run, describe), source.py (a component's content: a query or written values), versions.py (the dashboard before each change, and the way back), kinds/ (one module per tracker kind: topic, country_risk, stock,
              practice, campaign), life.py (the life board, built from the rows on every read),
              management/commands/import_life.py (the vault's board in, once; --check compares the two boards)
              standing.py (what this database is: the copy's mark and the scheduler's lock), backup.py (one dump, with its counts),

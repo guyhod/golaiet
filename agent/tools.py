@@ -1,4 +1,4 @@
-"""The twenty-seven functions the agent may call. Registered as MCP
+"""The twenty-nine functions the agent may call. Registered as MCP
 tools by `manage.py mcp_tools`; name, docstring and type hints become the tool
 name, description and schema the model sees. Each call is one short unit of
 ORM work; provenance (which run, which message) comes from the environment the
@@ -13,16 +13,15 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.validators import URLValidator, validate_slug
-from django.db import transaction
 from django.utils import timezone
 
 from chat import coding_agent, mcp_agents
 from chat.models import Message, MCPAgent
-from core import components, kinds, life, pages
+from core import components, kinds, life, pages, versions
 from core import query as queries
 from core import source as sources
 from core.kinds import practice
-from core.models import Alert, Assessment, Component, Focus, Observation, Page, Tracker
+from core.models import Alert, Assessment, Component, DashboardVersion, Focus, Observation, Page, Tracker
 from scheduler import crontab
 from scheduler.models import Job, JobRun
 
@@ -31,6 +30,7 @@ PAGE_TITLE_LENGTH, COMPONENT_TITLE_LENGTH = 60, 120
 # How much of a component's written values a listing repeats, and how many rows run_query hands back: a tool
 # result has a ceiling (25,000 tokens).
 SHOWN_WRITTEN_ROWS, SHOWN_QUERY_ROWS = 10, 50
+SHOWN_VERSIONS = 30
 
 
 def _run_id() -> int | None:
@@ -47,6 +47,19 @@ def _other_agent() -> MCPAgent | None:
     """The MCP agent this session answers, unless it speaks for the admin. Read from the message's own row
     and not from the prompt: what a session cannot reach it cannot be talked into telling."""
     return MCPAgent.objects.filter(conversation__messages=_message_id(), speaks_for_admin=False).first() if _message_id() else None
+
+
+def _on_its_own() -> bool:
+    """Whether nobody asked for what this session does: a scheduled run, which answers no message."""
+    return _run_id() is not None and _message_id() is None
+
+
+def _change(what: str, why: str):
+    """Around a change to the dashboard: its version (core/versions.py), and a reason when nobody asked for it."""
+    why = " ".join(why.split())
+    if _on_its_own() and not why:
+        raise ValueError("why is required in a scheduled run: one sentence that tells the admin what this is good for")
+    return versions.change(what, message_id=_message_id(), job_run_id=_run_id(), why=why if _on_its_own() else "")
 
 
 def _hides_life() -> bool:
@@ -513,40 +526,47 @@ def list_pages() -> list[dict]:
     return [_page_dict(page) for page in Page.objects.prefetch_related("components")]
 
 
-def add_page(slug: str, title: str, position: int | None = None) -> dict:
+def add_page(slug: str, title: str, position: int | None = None, why: str = "") -> dict:
     """Open a new page on the dashboard: a tab in the bar, after the fixed screens, empty until components are put
     on it. slug: short, lowercase, hyphens. title: the word on the tab, in the admin's language. position: among
-    the added pages, 1 is first; left out, last."""
+    the added pages, 1 is first; left out, last. why: in a scheduled run only, and required there: one sentence for
+    the admin, who did not ask, in his language."""
     pages.check_position(position)
     page = Page(slug=_new_slug(slug, Page, "page"), title=_title(title, PAGE_TITLE_LENGTH), created_by_message_id=_message_id())
-    with transaction.atomic():
+    with _change(f"opened the page “{page.title}”", why):
         page.save()
         pages.place(page, position)
     return _page_dict(page)
 
 
-def update_page(slug: str, title: str | None = None, position: int | None = None) -> dict:
-    """Rename a page or move it in the bar; an omitted field is untouched."""
+def update_page(slug: str, title: str | None = None, position: int | None = None, why: str = "") -> dict:
+    """Rename a page or move it in the bar; an omitted field is untouched. why: as in add_page."""
     page = _page(slug)
     pages.check_position(position)
+    known_as = page.title
     if title is not None:
         page.title = _title(title, PAGE_TITLE_LENGTH)
+    renamed = f", now “{page.title}”" if page.title != known_as else ""
+    with _change(f"changed the page “{known_as}”{renamed}", why):
         page.save(update_fields=["title"])
-    if position is not None:
-        pages.place(page, position)
+        if position is not None:
+            pages.place(page, position)
     return _page_dict(page)
 
 
 def remove_page(slug: str, with_components: bool = False) -> dict:
     """Take a page off the dashboard. A page that holds components is refused: move them to another page first
     (update_component), or say with_components true when the admin wants them gone with it. Trackers and
-    everything they recorded stay."""
+    everything they recorded stay. A scheduled run removes no page."""
+    if _on_its_own():
+        raise ValueError("a scheduled run removes no page: say in your closing words that you would, and why; the admin decides")
     page = _page(slug)
     removed = _page_dict(page)
     if removed["components"] and not with_components:
         raise ValueError(f"page {slug!r} holds {len(removed['components'])} components ({', '.join(removed['components'])}): move them "
                          "with update_component, or call again with with_components true to remove them with the page")
-    page.delete()
+    with _change(f"removed the page “{page.title}”", ""):
+        page.delete()
     return {"removed": removed}
 
 
@@ -594,21 +614,21 @@ def list_components(page: str | None = None) -> list[dict]:
 
 
 def add_component(slug: str, page: str, type: str, title: str, config: dict | None = None, source: dict | None = None,
-                  width: int = 1, height: str = "auto", position: int | None = None) -> dict:
+                  width: int = 1, height: str = "auto", position: int | None = None, why: str = "") -> dict:
     """Put a component on a page. slug: its name across the whole dashboard: short, lowercase, hyphens. page: a
     page's slug (add_page opens one). type, config and source: as list_component_types describes them; source is
     {"query": a query, tried with run_query first} or {"values": {"columns": [...], "rows": [[...]]}} for what you
     write yourself. What is recorded is shown with a query and never copied into values. title: the words above it. width: columns out of four, 1 to 4; a phone gives every component the whole width. height: auto (as tall
     as what it shows), small, medium, large or full (the whole screen). position: on its page, 1 is first; left out,
     last. In the result has_data false means that nothing is recorded yet and the component fills with the
-    tracker's next run; say so in the reply."""
+    tracker's next run; say so in the reply. why: as in add_page."""
     pages.check_position(position)
     components.validate_size(width, height)
     config, source = _filled(type, config or {}, source)
     component = Component(slug=_new_slug(slug, Component, "component"), page=_page(page), type=type, width=width, height=height,
                           title=_title(title, COMPONENT_TITLE_LENGTH), config=config, source=source,
-                          created_by_message_id=_message_id())
-    with transaction.atomic():
+                          created_by_message_id=_message_id(), own_initiative=_on_its_own())
+    with _change(f"added “{component.title}” to the page “{component.page.title}”", why):
         component.save()
         pages.place(component, position)
     return _component_dict(component)
@@ -616,12 +636,13 @@ def add_component(slug: str, page: str, type: str, title: str, config: dict | No
 
 def update_component(slug: str, page: str | None = None, type: str | None = None, title: str | None = None,
                      config: dict | None = None, source: dict | None = None, width: int | None = None,
-                     height: str | None = None, position: int | None = None) -> dict:
+                     height: str | None = None, position: int | None = None, why: str = "") -> dict:
     """Change a component; the fields are add_component's, and an omitted one is untouched. page moves it to another
     page, to the end unless position is given. config holds only the keys that change, and null puts a key back to
     its default. source replaces the whole source. A new type keeps the config keys that it takes too and drops the
-    rest, and keeps the source when its columns are the ones that the type reads."""
+    rest, and keeps the source when its columns are the ones that the type reads. why: as in add_page."""
     component = _component(slug)
+    known_as = component.title
     pages.check_position(position)
     components.validate_size(component.width if width is None else width, component.height if height is None else height)
     moved = page is not None and page != component.page.slug
@@ -638,18 +659,27 @@ def update_component(slug: str, page: str | None = None, type: str | None = None
         component.type = type or component.type
     component.width = component.width if width is None else width
     component.height = component.height if height is None else height
-    with transaction.atomic():
+    if _message_id():   # the admin has a say in it now, so a scheduled run may no longer take it off
+        component.own_initiative = False
+    told = [f"now “{component.title}”"] if component.title != known_as else []
+    told += [f"moved to the page “{component.page.title}”"] if moved else []
+    with _change(", ".join([f"changed “{known_as}”", *told]), why):
         component.save()
         if moved or position is not None:
             pages.place(component, position)
     return _component_dict(component)
 
 
-def remove_component(slug: str) -> dict:
-    """Take a component off its page. Its trackers and everything they recorded stay."""
+def remove_component(slug: str, why: str = "") -> dict:
+    """Take a component off its page. Its trackers and everything they recorded stay. A scheduled run removes only
+    what a scheduled run added. why: as in add_page."""
     component = _component(slug)
+    if _on_its_own() and not component.own_initiative:
+        raise ValueError(f"{slug!r} was not added by a scheduled run, so one does not remove it: say in your closing words that you would, "
+                         "and why; the admin decides")
     removed = _component_dict(component)
-    component.delete()
+    with _change(f"removed “{component.title}” from the page “{component.page.title}”", why):
+        component.delete()
     return {"removed": removed}
 
 
@@ -667,6 +697,33 @@ def request_component_type(name: str, draws: str, config: dict | None = None, ne
     agent = asked.message.conversation.mcp_agent
     return {"id": asked.pk, "name": asked.name, "agent": agent.name, "agent_last_seen_at": _local(agent.last_seen_at) if agent.last_seen_at else None,
             "still_to_come": ["the agent collects the request", "it opens a pull request", "the admin merges and deploys it"]}
+
+
+def list_dashboard_versions() -> list[dict]:
+    """What was changed on the dashboard's pages and components, newest first: each version with its id, when, what
+    changed, and whether you did it on your own in a scheduled run (with why) or were asked. A version holds the
+    whole dashboard as it was until that change: to undo the last change restore the first one listed, and to
+    have the dashboard as it was at some time restore the earliest version after that time."""
+    return [{"id": version.pk, "at": _local(version.at), "changes": version.changes, "own_initiative": version.own_initiative,
+             **({"why": version.reasons} if version.reasons else {}),
+             "pages_before": [page["title"] for page in version.before]}
+            for version in DashboardVersion.objects.all()[:SHOWN_VERSIONS]]
+
+
+def restore_dashboard(version: int) -> dict:
+    """Put every page and component back as it was before one change; version is its id in
+    list_dashboard_versions. Every later change goes with it, so when there are some, say which. Going back is a
+    version too and can be undone the same way. Trackers and what they recorded are not touched. Only when the
+    admin asks."""
+    if _on_its_own():
+        raise ValueError("a scheduled run does not take the dashboard back; the admin asks for that")
+    wanted = DashboardVersion.objects.filter(pk=version).first()
+    if wanted is None:
+        raise ValueError(f"there is no version {version}; list_dashboard_versions has the ones that are kept")
+    undone = [each for later in DashboardVersion.objects.filter(pk__gte=wanted.pk).order_by("pk") for each in later.changes]
+    with _change(f"took the dashboard back to before change {wanted.pk} ({'; '.join(wanted.changes)})", ""):
+        versions.restore(wanted)
+    return {"restored": wanted.pk, "undone": undone, "pages": list_pages()}
 
 
 def add_note(slug: str, text: str) -> dict:
@@ -809,5 +866,6 @@ def delete_reminder(slug: str) -> dict:
 
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
        record_assessment, raise_alert, set_focus, list_pages, add_page, update_page, remove_page, list_component_types,
-       describe_data, run_query, list_components, add_component, update_component, remove_component, request_component_type, add_note,
+       describe_data, run_query, list_components, add_component, update_component, remove_component,
+       list_dashboard_versions, restore_dashboard, request_component_type, add_note,
        message_agent, create_reminder, list_reminders, update_reminder, delete_reminder)
