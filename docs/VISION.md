@@ -79,7 +79,7 @@ by which message*. The dashboard subscribes to it and renders accordingly.
 - Focus is **pushed by the agent**, never typed into the dashboard. The
   dashboard has no input of its own, exactly like the wall screen today.
 - One focus at a time. "Show me everything" or "close it" clears it and the
-  dashboard returns to its first screen.
+  dashboard returns to its main screen, Life.
 - Focus carries view parameters, so "focus on Israel" opens the globe on
   `ISR` with the sidebar open, and "focus on CEG" opens the price panel.
 - Clicking on the dashboard (a station, a country) is a **local** drill-down

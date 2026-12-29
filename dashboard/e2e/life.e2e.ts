@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // Phase 4 at the screen: what Guy reports in Telegram is on the Life screen, a conversation opens it
-// there, and the wall at /life keeps to life. Invented content: a stretching habit and a garden.
+// there, and it is the main screen: closing what is shown returns to it. Invented content: a stretching habit and a garden.
 const TELEGRAM = process.env.E2E_TELEGRAM_URL ?? "http://127.0.0.1:8081";
 
 async function outbound(): Promise<{ text: string }[]> {
@@ -40,9 +40,9 @@ test("a lane is drawn on the map and stays off the list", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Garden/ })).toHaveCount(0);
 });
 
-test("the wall shows life alone, and a conversation opens a lane on it", async ({ page }, testInfo) => {
+test("/life opens on life, a conversation opens a lane on it, leaves it and comes back", async ({ page }, testInfo) => {
   await page.goto("/life");
-  await expect(page.getByRole("tablist")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Life" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".map-card")).toContainText("Garden");
   expect(await say("Show me Garden")).toBe("Garden is on screen.");
   const drawer = page.getByRole("dialog");
@@ -56,13 +56,17 @@ test("the wall shows life alone, and a conversation opens a lane on it", async (
   await expect(drawer).toHaveCount(0);
   expect(await say("Show me Garden")).toBe("Garden is on screen.");
   await expect(drawer.getByRole("heading", { name: "Garden" })).toBeVisible();
-  // A question about something that is not life does not take the wall away.
-  expect(await say("Track Roses weekly")).toBe("Tracking Roses weekly.");
-  expect(await say("Show me Roses")).toBe("Roses is on screen.");
-  await expect(drawer.getByRole("heading", { name: "Garden" })).toBeVisible();
+  // Another screen, asked for in the conversation, and back by closing it: the drawer is not there again.
+  expect(await say("Show screen news")).toBe("The news is on screen.");
+  await expect(page.getByRole("tab", { name: "News" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".map-card")).toHaveCount(0);
+  expect(await say("Show everything")).toBe("Showing everything.");
+  await expect(page.getByRole("tab", { name: "Life" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".map-card")).toBeVisible();
-  // Closing what is shown closes the drawer, and the wall stays.
+  await expect(drawer).toHaveCount(0);
+  // Closing also closes a drawer on the life screen itself.
+  expect(await say("Show me Garden")).toBe("Garden is on screen.");
+  await expect(drawer.getByRole("heading", { name: "Garden" })).toBeVisible();
   expect(await say("Show everything")).toBe("Showing everything.");
   await expect(drawer).toHaveCount(0, { timeout: 10_000 });
-  await expect(page.locator(".map-card")).toBeVisible();
 });

@@ -8,15 +8,13 @@ import type { Board, Selection } from "./types";
 
 // The Life screen: Guy's practices along the top, what is burning and in focus, the week ahead, the map
 // of his campaigns, the next actions and what passed. On a wide window it is one fixed 1920×1080 canvas
-// scaled to fit, so the wall shows everything and nothing scrolls; on a narrow one the same parts flow
+// scaled to fit, so a wall shows everything and nothing scrolls; on a narrow one the same parts flow
 // down the page and the drawer is a sheet from the bottom.
 
 const CANVAS = { width: 1920, height: 1080 };
 const WIDE_FROM = 1200;
 // The room the map has inside its card on the canvas; a taller map is scaled down to it.
 const MAP_ROOM = 650;
-// The wall has no keyboard and nobody near it: a drawer a conversation opened closes by itself.
-const PUSHED_DRAWER_MS = 90_000;
 
 /** A focus a conversation pushed; `at` is when it was set, which names it. With no slug it closes the drawer. */
 export type Pushed = { slug: string | null; params: Record<string, unknown>; at: string };
@@ -34,7 +32,7 @@ function useBox() {
   return { box, size };
 }
 
-export function Life({ wall, pushed }: { wall: boolean; pushed: Pushed | null }) {
+export function Life({ pushed }: { pushed: Pushed | null }) {
   const { data: board, error, at } = usePolled<Board>("/api/life");
   const { box, size } = useBox();
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -45,9 +43,6 @@ export function Life({ wall, pushed }: { wall: boolean; pushed: Pushed | null })
   useEffect(() => {
     if (!pushed || !board) return;
     setSelection(pushed.slug ? selectionFor(board, pushed.slug, pushed.params) : null);
-    if (!wall || !pushed.slug) return;
-    const timer = setTimeout(() => setSelection(null), PUSHED_DRAWER_MS);
-    return () => clearTimeout(timer);
   }, [pushed?.at, boardReady]);
 
   useEffect(() => {
