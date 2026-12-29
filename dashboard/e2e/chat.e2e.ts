@@ -58,6 +58,19 @@ test("a screen named in chat is shown in every open window, and closing returns 
   await on(other, "Globe");
 });
 
+test("a tab clicked before the stream answered stays, when nothing is in focus", async ({ page }) => {
+  await page.route("**/api/focus/stream", async (route) => {
+    await new Promise((later) => setTimeout(later, 1_500));
+    await route.continue();
+  });
+  const answered = page.waitForResponse("**/api/focus/stream");
+  await page.goto("/");
+  await page.getByRole("tab", { name: "List" }).click();
+  await answered;
+  await page.waitForTimeout(1_000);
+  await expect(page.getByRole("tab", { name: "List" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("what is recorded is on an open screen at once", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("tab", { name: "List" }).click();

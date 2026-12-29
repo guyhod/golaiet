@@ -73,8 +73,11 @@ export function App() {
   };
 
   useEffect(
-    () =>
-      watchFocus((pushed) => {
+    () => {
+      let first = true;
+      return watchFocus((pushed) => {
+        const onLoad = first;
+        first = false;
         const arrived = arrival(pushed.set_at);
         if (arrived === "repeat") return;   // whatever was closed or opened by hand since then stands
         setFocus(pushed);
@@ -86,6 +89,8 @@ export function App() {
         } else if (pushed.tracker) {
           show(pushed.tracker, pushed.view, pushed.view_params);
         } else {
+          // Nothing is in focus on load: the app opened on that screen, and a tab may have been clicked since.
+          if (onLoad && !pushed.page && pushed.view === NO_FOCUS_VIEW) return;
           const to: Shown | null = pushed.page ? { page: pushed.page }
             : pushed.view === NO_FOCUS_VIEW ? { screen: FIRST_SCREEN }
             : isScreen(pushed.view) ? { screen: pushed.view } : null;
@@ -100,7 +105,8 @@ export function App() {
           setPointed(pushed.component ? { component: pushed.component, params: pushed.view_params, at: pushed.set_at } : null);
           setEnlarged(pushed.component && pushed.view_params.enlarge === true ? pushed.component : null);
         }
-      }, dataStamped),
+      }, dataStamped);
+    },
     [],
   );
 
