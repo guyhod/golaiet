@@ -23,7 +23,7 @@ test("a page opened in chat is a tab in the bar", async ({ page }) => {
   // Whatever an earlier scenario left open on the screen is closed first.
   expect(await say("Show everything")).toBe("Showing everything.");
   await page.goto("/");
-  await expect(page.getByRole("tab", { name: "Globe" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Life" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Market" })).toHaveCount(0);
   expect(await say("Page Market")).toBe("Market is a page.");
   await expect(page.getByRole("tab", { name: "Market" })).toHaveAttribute("aria-selected", "true");
@@ -108,7 +108,7 @@ test("the last change to the dashboard is taken back in chat, and the screen fol
 test("the screen moves by itself to one component on its page, opens it large, then goes to one finding inside a tracker", async ({ page }) => {
   expect(await say("Show everything")).toBe("Showing everything.");
   await page.goto("/");
-  await expect(page.getByRole("tab", { name: "Globe" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Life" })).toHaveAttribute("aria-selected", "true");
   expect(await say("Show component Copper now")).toBe("Copper now is on screen.");
   await expect(page.getByRole("tab", { name: "Market" })).toHaveAttribute("aria-selected", "true");
   const now = page.getByRole("region", { name: "Copper now" });

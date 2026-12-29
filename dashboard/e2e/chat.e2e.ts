@@ -37,7 +37,7 @@ test("show me X opens it over the stream, show everything closes it", async ({ p
   await expect(page.getByRole("dialog").getByRole("heading", { name: "VRAM supply" })).toBeVisible();
   expect(await say("Show everything")).toBe("Showing everything.");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Globe" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Life" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("a screen named in chat is shown in every open window, and closing returns to the main one", async ({ page, context }) => {
@@ -46,16 +46,16 @@ test("a screen named in chat is shown in every open window, and closing returns 
   await other.goto("/");
   const on = (window: typeof page, name: string) =>
     expect(window.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
-  await on(page, "Globe");
-  await on(other, "Globe");
+  await on(page, "Life");
+  await on(other, "Life");
   for (const [screen, tab] of [["news", "News"], ["stocks", "Stocks"]]) {
     expect(await say(`Show screen ${screen}`)).toBe(`The ${screen} is on screen.`);
     await on(page, tab);
     await on(other, tab);
   }
   expect(await say("Show everything")).toBe("Showing everything.");
-  await on(page, "Globe");
-  await on(other, "Globe");
+  await on(page, "Life");
+  await on(other, "Life");
 });
 
 test("a tab clicked before the stream answered stays, when nothing is in focus", async ({ page }) => {

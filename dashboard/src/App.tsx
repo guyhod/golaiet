@@ -3,7 +3,7 @@ import { watchFocus, formatWhen } from "./api";
 import type { Alert, Focus, Health, Page as PageRows, Tracker } from "./api";
 import { dataStamped, usePolled } from "./polled";
 import { Module } from "./Module";
-import { arrival } from "./pushed";
+import { isNew } from "./pushed";
 import { Globe } from "./views/Globe";
 import { Life, type Pushed } from "./views/life/Life";
 import { News } from "./views/News";
@@ -12,27 +12,23 @@ import { Page, type Pointed } from "./views/Page";
 import { Stocks } from "./views/Stocks";
 import { viewFor } from "./views";
 
-/** The bar has the fixed screens first (the globe, which is the default, the stocks, the news room, the admin's
- *  life and the list of tiles) and after them the pages that were added in a conversation, which are rows: each
- *  is drawn from its components. A country tracker opens on the globe and a practice or a campaign on the Life
- *  screen, their kinds' views; any other tracker opens in its own view as a module over the screen. A
- *  focus event from a conversation opens either, or moves to a screen, or to a page and to one component on it,
- *  and so does a click. A focus on nothing closes what is open and returns to the first screen.
- *
- *  At /life the app is the wall: the Life screen alone, with no bar to leave it by. A focus pushed about
- *  anything else is ignored there, so a question about a stock never takes the wall away; one on nothing
- *  closes the drawer. */
+/** The bar has the fixed screens first (the admin's life, which is the main screen and the one the app opens on,
+ *  the globe, the stocks, the news room and the list of tiles) and after them the pages that were added in a
+ *  conversation, which are rows: each is drawn from its components. A country tracker opens on the globe and a
+ *  practice or a campaign on the Life screen, their kinds' views; any other tracker opens in its own view as a
+ *  module over the screen. A focus event from a conversation opens either, or moves to a screen, or to a page and
+ *  to one component on it, and so does a click. A focus on nothing closes what is open and returns to the main
+ *  screen. /life is the same app: a screen on a wall opens it by that address. */
 export type Open = { slug: string; view: string; params: Record<string, unknown> } | null;
 type Screen = "globe" | "stocks" | "news" | "life" | "list";
 type Shown = { screen: Screen } | { page: string };
-const SCREENS: [Screen, string][] = [["globe", "Globe"], ["stocks", "Stocks"], ["news", "News"], ["life", "Life"], ["list", "List"]];
+const SCREENS: [Screen, string][] = [["life", "Life"], ["globe", "Globe"], ["stocks", "Stocks"], ["news", "News"], ["list", "List"]];
 // The pages fill as a conversation adds to them, so they are read more often than the other screens.
 const PAGES_REFRESH_MS = 15_000;
 const LIFE_VIEW = "campaign_map";
 const NO_FOCUS_VIEW = "overview";
 const isScreen = (view: string): view is Screen => SCREENS.some(([choice]) => choice === view);
-const WALL = window.location.pathname.replace(/\/$/, "") === "/life";
-const FIRST_SCREEN: Screen = WALL ? "life" : "globe";
+const MAIN_SCREEN: Screen = "life";
 
 const ALERT_BANNER_HOURS = 24;
 
@@ -46,11 +42,11 @@ export function App() {
   const refreshedAt = polledTrackers.at;
   const [focus, setFocus] = useState<Focus | null>(null);
   // Read again at once on every focus: what a conversation has just added is what it then points at.
-  const polledPages = usePolled<PageRows[]>(WALL ? null : "/api/pages", PAGES_REFRESH_MS, focus?.set_at);
+  const polledPages = usePolled<PageRows[]>("/api/pages", PAGES_REFRESH_MS, focus?.set_at);
   const pages = polledPages.data ?? [];
   const error = polledHealth.error ?? polledTrackers.error ?? polledAlerts.error ?? polledPages.error;
   const [open, setOpen] = useState<Open>(null);
-  const [shown, setShown] = useState<Shown>({ screen: FIRST_SCREEN });
+  const [shown, setShown] = useState<Shown>({ screen: MAIN_SCREEN });
   const [picked, setPicked] = useState<string | null>(null);
   const [inCountry, setInCountry] = useState<Record<string, unknown>>({});   // what a focus points at in the country's record
   const [pointed, setPointed] = useState<Pointed | null>(null);   // the component a focus points at, on its page
@@ -58,9 +54,7 @@ export function App() {
   const [pushedLife, setPushedLife] = useState<Pushed | null>(null);
 
   const show = (slug: string, view: string, params: Record<string, unknown>) => {
-    if (WALL) {
-      return;
-    } else if (view === "globe") {
+    if (view === "globe") {
       setShown({ screen: "globe" });
       setPicked(slug);
       setInCountry(params);
@@ -78,11 +72,9 @@ export function App() {
       return watchFocus((pushed) => {
         const onLoad = first;
         first = false;
-        const arrived = arrival(pushed.set_at);
-        if (arrived === "repeat") return;   // whatever was closed or opened by hand since then stands
+        if (!isNew(pushed.set_at)) return;   // whatever was closed or opened by hand since then stands
         setFocus(pushed);
         if (pushed.tracker && pushed.view === LIFE_VIEW) {
-          if (arrived === "old") return;
           setShown({ screen: "life" });
           setPushedLife({ slug: pushed.tracker, params: pushed.view_params, at: pushed.set_at });
           setOpen(null);
@@ -92,10 +84,9 @@ export function App() {
           // Nothing is in focus on load: the app opened on that screen, and a tab may have been clicked since.
           if (onLoad && !pushed.page && pushed.view === NO_FOCUS_VIEW) return;
           const to: Shown | null = pushed.page ? { page: pushed.page }
-            : pushed.view === NO_FOCUS_VIEW ? { screen: FIRST_SCREEN }
+            : pushed.view === NO_FOCUS_VIEW ? { screen: MAIN_SCREEN }
             : isScreen(pushed.view) ? { screen: pushed.view } : null;
-          if (!to || arrived === "old") return;
-          if (WALL && !("screen" in to && to.screen === "life")) return;
+          if (!to) return;
           // A screen is shown as it is when its tab is opened: what lay over it or was opened in it is closed.
           setShown(to);
           setPushedLife({ slug: null, params: {}, at: pushed.set_at });
@@ -123,25 +114,6 @@ export function App() {
     setEnlarged(null);
   };
 
-  const banners = (
-    <>
-      {health?.status === "stale" && (
-        <div className="banner stale">
-          No heartbeat since {formatWhen(health.last_heartbeat)}. The scheduler is not running; what you see may be old.
-        </div>
-      )}
-      {error && <div className="banner stale">Cannot reach the API: {error}</div>}
-    </>
-  );
-  if (WALL) {
-    return (
-      <div className="app">
-        {banners}
-        <Life wall pushed={pushedLife} />
-      </div>
-    );
-  }
-
   return (
     <div className="app">
       <header className="bar">
@@ -168,7 +140,12 @@ export function App() {
         {focus?.note && (open || pointed || enlarged) && <span className="note">{focus.note}</span>}
       </header>
 
-      {banners}
+      {health?.status === "stale" && (
+        <div className="banner stale">
+          No heartbeat since {formatWhen(health.last_heartbeat)}. The scheduler is not running; what you see may be old.
+        </div>
+      )}
+      {error && <div className="banner stale">Cannot reach the API: {error}</div>}
       {recentAlert && (
         <div className={`banner alert lvl-${levelRankOf(trackers, recentAlert)}`}>
           🔔 {recentAlert.text} <span className="muted">· {formatWhen(recentAlert.created_at)}</span>
@@ -182,7 +159,7 @@ export function App() {
       ) : screen === "news" ? (
         <main><News trackers={trackers} /></main>
       ) : screen === "life" ? (
-        <Life wall={false} pushed={pushedLife} />
+        <Life pushed={pushedLife} />
       ) : screen === "list" ? (
         // Life trackers have their own screen; as tiles they would bury the list under stations.
         <main><Overview trackers={trackers.filter((tracker) => tracker.view !== LIFE_VIEW)} onOpen={(tracker) => show(tracker.slug, tracker.view, {})} /></main>

@@ -144,7 +144,7 @@ api/         django-ninja read-only API (health, trackers, the life board, alert
              dump.py (GET /api/dump: the whole database to a machine that holds the token; not part of the read-only API)
 dashboard/   Vite + React app with its own Dockerfile (node build → nginx) and nginx.conf;
              src/views/ is the view registry (feed, globe, price, journal), src/views/globe/ the MapLibre globe,
-             src/views/life/ the Life screen (view campaign_map; /life is the wall: that screen alone),
+             src/views/life/ the Life screen (view campaign_map; the main screen, also at /life),
              src/views/Page.tsx a page that was added, src/components/ (Frame.tsx, what every component has, and one file per type), src/chart.tsx the ECharts component every chart view shares, src/polled.ts the one way a screen reads the API;
              e2e/ the Playwright scenarios (playwright.config.ts)
 tests/       pytest-django; smoke/ (against a running stack), e2e/ (the fakes behind docker-compose.e2e.yml, and stack_check.py:
