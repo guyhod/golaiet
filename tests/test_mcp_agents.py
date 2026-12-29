@@ -171,7 +171,7 @@ def test_a_name_that_was_freed_can_be_used_by_another_agent():
 @pytest.mark.django_db
 def test_golaiet_writes_to_an_agent_and_the_session_that_hears_the_answer_knows_what_was_asked(session, monkeypatch):
     robot = connect()
-    with pytest.raises(ValueError, match="the ones known: robot"):
+    with pytest.raises(ValueError, match="the agents that take one: robot"):
         tools.message_agent("rowbot", "Hello")
     tools.message_agent("robot", "Is the battery full?")
     [asked] = mcp_agents.collect(robot)["messages"]
@@ -183,7 +183,7 @@ def test_golaiet_writes_to_an_agent_and_the_session_that_hears_the_answer_knows_
     answer_all()
     assert "on your own" not in session[1]["prompt"], "it was told once"
     monkeypatch.setenv("GOLAIET_MESSAGE_ID", str(sent["message_id"]))
-    with pytest.raises(ValueError, match="the ones known: none"):
+    with pytest.raises(ValueError, match="the agents that take one: none"):
         tools.message_agent("robot", "Its reply reaches it anyway")
 
 
