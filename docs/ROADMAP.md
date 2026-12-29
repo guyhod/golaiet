@@ -200,6 +200,7 @@ Built in steps, each of which leaves a working system.
 3. A request with an address or with code is refused, with the reason.
 4. The coding agent's session returns no tracker and no recorded row.
 5. Once, for real: Golaiet asks, the coding agent opens a pull request, and it is not merged by itself.
+6. Any change to the code that the admin asks for goes the same way, and a message to the coding agent by name is refused with the way to ask.
 
 **Step 8, versions, and changes that nobody asked for.** Built before steps 3 to 7. Exit test:
 1. "I don't like it, put it back" returns the screen to exactly what it was, with no reload.

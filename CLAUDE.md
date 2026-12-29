@@ -53,8 +53,9 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   web never gets the tools that arrange the dashboard or query the rows, the
   admin's own conversation excepted.
 - **What Golaiet says to the coding agent goes through `chat/coding_agent.py`**, which
-  refuses an address, code and a life tracker's name. No other tool writes to that
-  agent, and its session reads nothing that is tracked.
+  refuses an address, code and a life tracker's name: a component type or any
+  other change to the code, in words. No other tool writes to that agent, and its
+  session reads nothing that is tracked.
 - **Heat and conflict kind definitions, and the trend step, live once**, in
   `core/kinds/country_risk.py`; the research prompt renders them and the
   globe's legend copies them. Change both together.
@@ -134,7 +135,7 @@ scheduler/   Job, JobRun, jobs.py (rows→APScheduler), dispatcher.py, run_sched
              scripts/ (jobs without a session: heartbeat with its outside call, prices, backup: the nightly dump, reminder: a text sent at its time),
              crontab.py (the check of a schedule a person asked for)
 chat/        Conversation, Message, telegram.py (send + getUpdates), poller.py, alerts.py (delivery),
-             door.py (the MCP server other agents reach at /mcp), pairing.py (letting one in by a code the admin approves), signin.py (or by a sign-in through the browser), login.py (the limit on failed logins), callers.py (whose request it is), coding_agent.py (asking for a component type) and mcp_agents.py (their tokens, messages and the listener that answers),
+             door.py (the MCP server other agents reach at /mcp), pairing.py (letting one in by a code the admin approves), signin.py (or by a sign-in through the browser), login.py (the limit on failed logins), callers.py (whose request it is), coding_agent.py (asking for a component type or another change to the code) and mcp_agents.py (their tokens, messages and the listener that answers),
              management/commands/agent_door.py and add_mcp_agent.py
 agent/       runner.py (CLI subprocess), tools.py (the functions), prompts.py,
              management/commands/mcp_tools.py (the tool server), flows/{reply,mcp_agent_reply,collect,assess,research,brief}.py,

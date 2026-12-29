@@ -95,8 +95,11 @@ def check_the_coding_agent(token: str) -> None:
     assert ComponentTypeRequest.objects.get().name == "calendar"
     [waiting] = call(coder, "read_messages")["messages"]
     assert "Name: calendar" in waiting["text"] and "A month as a grid of days." in waiting["text"], waiting
+    assert answer_to(token, "Change The window stays open: The window closes.") == "The change was asked for."
+    [waiting] = call(coder, "read_messages")["messages"]
+    assert "The window stays open" in waiting["text"] and "The window closes." in waiting["text"], waiting
     disconnect(MCPAgent.objects.get(name="coder"))
-    print("mcp_agents: a component type was asked for, and the request waited for the coding agent at the door")
+    print("mcp_agents: a component type and a change were asked for, and each request waited for the coding agent at the door")
 
 
 def token_of(name: str, **options) -> str:
