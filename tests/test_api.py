@@ -49,6 +49,30 @@ def test_focus_alerts_and_stream(tracker):
 
 
 @pytest.mark.django_db
+def test_the_stamp_changes_with_what_the_screens_draw(tracker):
+    from agent import tools
+    from api.api import _stamp
+    from core.models import Component
+    seen = [_stamp()]
+    assert _stamp() == seen[0]
+    tools.set_focus(tracker.slug)
+    assert _stamp() == seen[0]   # a focus is its own event
+    for change in (lambda: tools.record_observation(tracker.slug, "2031-03-08", "https://news.example/1", "Shipments resumed."),
+                   lambda: tools.raise_alert(tracker.slug, "elevated", "Shipments halted."),
+                   lambda: tools.update_tracker(tracker.slug, title="Renamed"),
+                   lambda: tools.add_page("market", "Market"),
+                   lambda: tools.add_component("ideas", "market", "table", "Ideas", source={"values": {"columns": ["name", "value"], "rows": [["Kiln", 3.5]]}}),
+                   lambda: Component.objects.all().delete()):
+        change()
+        assert _stamp() not in seen
+        seen.append(_stamp())
+    stream = Client().get("/api/focus/stream")
+    first = next(iter(stream.streaming_content)).decode()
+    stream.close()
+    assert first.endswith(f"event: data\ndata: {seen[-1]}\n\n")
+
+
+@pytest.mark.django_db
 def test_unknown_tracker_is_404():
     assert Client().get("/api/trackers/nope").status_code == 404
     assert Client().get("/api/trackers/nope/prices").status_code == 404

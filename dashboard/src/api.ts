@@ -110,10 +110,12 @@ export function trackerPath(slug: string, query: string, params: Record<string, 
   return `/api/trackers/${slug}?${query}${typeof params.observation === "number" ? `&including=${params.observation}` : ""}`;
 }
 
-/** Hold the focus stream open; the browser's EventSource reconnects on its own. */
-export function watchFocus(onFocus: (focus: Focus) => void): () => void {
+/** Hold the focus stream open; the browser's EventSource reconnects on its own. onData is given the stamp of
+ *  what is recorded, on connect and whenever it changes. */
+export function watchFocus(onFocus: (focus: Focus) => void, onData: (stamp: string) => void): () => void {
   const source = new EventSource("/api/focus/stream");
   source.addEventListener("focus", (event) => onFocus(JSON.parse((event as MessageEvent).data)));
+  source.addEventListener("data", (event) => onData((event as MessageEvent).data));
   return () => source.close();
 }
 

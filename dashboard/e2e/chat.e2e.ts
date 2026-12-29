@@ -58,6 +58,16 @@ test("a screen named in chat is shown in every open window, and closing returns 
   await on(other, "Globe");
 });
 
+test("what is recorded is on an open screen at once", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "List" }).click();
+  await expect(page.getByRole("button", { name: /VRAM supply/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Kiln news/ })).toHaveCount(0);
+  expect(await say("Track Kiln news weekly")).toBe("Tracking Kiln news weekly.");
+  // Well under the minute between two ordinary reads.
+  await expect(page.getByRole("button", { name: /Kiln news/ })).toBeVisible({ timeout: 5_000 });
+});
+
 test("a level change reaches Telegram once and lands in the banner", async ({ page }) => {
   expect(await say("Mark VRAM supply elevated")).toBe("VRAM supply is now elevated.");
   await expect.poll(async () => (await outbound()).map((sent) => sent.text)).toContain(

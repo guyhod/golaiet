@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { watchFocus, formatWhen } from "./api";
 import type { Alert, Focus, Health, Page as PageRows, Tracker } from "./api";
-import { usePolled } from "./polled";
+import { dataStamped, usePolled } from "./polled";
 import { Module } from "./Module";
 import { arrival } from "./pushed";
 import { Globe } from "./views/Globe";
@@ -100,7 +100,7 @@ export function App() {
           setPointed(pushed.component ? { component: pushed.component, params: pushed.view_params, at: pushed.set_at } : null);
           setEnlarged(pushed.component && pushed.view_params.enlarge === true ? pushed.component : null);
         }
-      }),
+      }, dataStamped),
     [],
   );
 
