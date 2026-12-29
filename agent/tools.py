@@ -455,7 +455,7 @@ def set_focus(slug: str | None = None, view_params: dict | None = None, note: st
     it large over the page. In view_params the thing inside it, as list_component_types says its type takes.
     page: this page of the dashboard, as list_pages names it.
     screen: one of the fixed screens: stocks, news, life, globe or list.
-    None of them: back to the overview. note: one short line shown on screen with it, e.g. what the admin asked."""
+    None of them: close what is open and return to the main screen. note: one short line shown on screen with it, e.g. what the admin asked."""
     if sum(map(bool, (slug, component, page, screen))) > 1:
         raise ValueError("slug, component, page and screen are four different things to show: give one")
     if view_params and not (slug or component):

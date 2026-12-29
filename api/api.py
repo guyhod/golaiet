@@ -6,6 +6,7 @@ import time
 from datetime import timedelta
 
 from django.db import close_old_connections
+from django.db.models import Count, Max
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -13,14 +14,14 @@ from ninja import NinjaAPI
 
 from chat import telegram
 from core import kinds, life, pages
-from core.models import Alert, Assessment, Focus, Observation, Tracker
+from core.models import Alert, Assessment, Component, DashboardVersion, Focus, Observation, Tracker
 from scheduler.models import JobRun
 
 api = NinjaAPI(title="Golaiet", version="0.1")
 
 # Two heartbeat intervals without a run: stale.
 STALE_AFTER = timedelta(minutes=65)
-# The stream re-reads the focus row this often; an unchanged row is a
+# The stream re-reads the focus row and the stamp of the data this often; when neither changed it sends a
 # keep-alive comment instead of an event, so a proxy never closes an idle stream.
 FOCUS_POLL_SEC = 1
 FOCUS_KEEPALIVE_SEC = 15
@@ -128,6 +129,15 @@ def alerts(request, limit: int = 20):
     return [_alert(alert) for alert in Alert.objects.select_related("tracker")[:max(1, min(limit, 200))]]
 
 
+def _stamp() -> str:
+    """What changes whenever something the screens draw was recorded or changed. Rows that are only ever added
+    are told by the newest id; a tracker and a component are edited in place, and a component can be removed."""
+    added = [model.objects.aggregate(newest=Max("pk"))["newest"] for model in (Observation, Assessment, Alert, DashboardVersion)]
+    edited = [value for model in (Tracker, Component)
+              for value in model.objects.aggregate(count=Count("pk"), last=Max("updated_at")).values()]
+    return " ".join(str(value) for value in added + edited)
+
+
 @api.get("/focus")
 def focus(request):
     return _focus()
@@ -135,18 +145,25 @@ def focus(request):
 
 @api.get("/focus/stream")
 def focus_stream(request):
-    """Server-sent events: the current focus on connect, then one event per
-    change. A sync generator under a threaded server; each tick is one query."""
+    """Server-sent events: the current focus and the stamp of the data on connect, then one event per change
+    of either. `data` says only that something was recorded: a screen then reads again what it shows. A sync
+    generator under a threaded server; each tick is a few small queries."""
     def events():
-        shown = None
+        shown = stamped = None
         quiet_for = 0
         while True:
-            current = _focus()
+            current, stamp = _focus(), _stamp()
             close_old_connections()
+            events_now = ""
             if current != shown:
                 shown = current
+                events_now += f"event: focus\ndata: {json.dumps(current)}\n\n"
+            if stamp != stamped:
+                stamped = stamp
+                events_now += f"event: data\ndata: {stamp}\n\n"
+            if events_now:
                 quiet_for = 0
-                yield f"event: focus\ndata: {json.dumps(current)}\n\n"
+                yield events_now
             else:
                 quiet_for += FOCUS_POLL_SEC
                 if quiet_for >= FOCUS_KEEPALIVE_SEC:

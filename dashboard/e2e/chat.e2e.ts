@@ -37,6 +37,48 @@ test("show me X opens it over the stream, show everything closes it", async ({ p
   await expect(page.getByRole("dialog").getByRole("heading", { name: "VRAM supply" })).toBeVisible();
   expect(await say("Show everything")).toBe("Showing everything.");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Globe" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("a screen named in chat is shown in every open window, and closing returns to the main one", async ({ page, context }) => {
+  const other = await context.newPage();   // the same browser: the two share what it remembers
+  await page.goto("/");
+  await other.goto("/");
+  const on = (window: typeof page, name: string) =>
+    expect(window.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+  await on(page, "Globe");
+  await on(other, "Globe");
+  for (const [screen, tab] of [["news", "News"], ["stocks", "Stocks"]]) {
+    expect(await say(`Show screen ${screen}`)).toBe(`The ${screen} is on screen.`);
+    await on(page, tab);
+    await on(other, tab);
+  }
+  expect(await say("Show everything")).toBe("Showing everything.");
+  await on(page, "Globe");
+  await on(other, "Globe");
+});
+
+test("a tab clicked before the stream answered stays, when nothing is in focus", async ({ page }) => {
+  await page.route("**/api/focus/stream", async (route) => {
+    await new Promise((later) => setTimeout(later, 1_500));
+    await route.continue();
+  });
+  const answered = page.waitForResponse("**/api/focus/stream");
+  await page.goto("/");
+  await page.getByRole("tab", { name: "List" }).click();
+  await answered;
+  await page.waitForTimeout(1_000);
+  await expect(page.getByRole("tab", { name: "List" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("what is recorded is on an open screen at once", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "List" }).click();
+  await expect(page.getByRole("button", { name: /VRAM supply/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Kiln news/ })).toHaveCount(0);
+  expect(await say("Track Kiln news weekly")).toBe("Tracking Kiln news weekly.");
+  // Well under the minute between two ordinary reads.
+  await expect(page.getByRole("button", { name: /Kiln news/ })).toBeVisible({ timeout: 5_000 });
 });
 
 test("a level change reaches Telegram once and lands in the banner", async ({ page }) => {

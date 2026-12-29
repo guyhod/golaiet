@@ -61,4 +61,8 @@ test("the wall shows life alone, and a conversation opens a lane on it", async (
   expect(await say("Show me Roses")).toBe("Roses is on screen.");
   await expect(drawer.getByRole("heading", { name: "Garden" })).toBeVisible();
   await expect(page.locator(".map-card")).toBeVisible();
+  // Closing what is shown closes the drawer, and the wall stays.
+  expect(await say("Show everything")).toBe("Showing everything.");
+  await expect(drawer).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator(".map-card")).toBeVisible();
 });
