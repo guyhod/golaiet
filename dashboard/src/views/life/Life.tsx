@@ -18,8 +18,8 @@ const MAP_ROOM = 650;
 // The wall has no keyboard and nobody near it: a drawer a conversation opened closes by itself.
 const PUSHED_DRAWER_MS = 90_000;
 
-/** A focus a conversation pushed; `at` is when it was set, which names it. */
-export type Pushed = { slug: string; params: Record<string, unknown>; at: string };
+/** A focus a conversation pushed; `at` is when it was set, which names it. With no slug it closes the drawer. */
+export type Pushed = { slug: string | null; params: Record<string, unknown>; at: string };
 
 /** The size of the box the screen has, kept current, to choose the layout and the canvas scale. */
 function useBox() {
@@ -44,8 +44,8 @@ export function Life({ wall, pushed }: { wall: boolean; pushed: Pushed | null })
   const boardReady = board !== null;
   useEffect(() => {
     if (!pushed || !board) return;
-    setSelection(selectionFor(board, pushed.slug, pushed.params));
-    if (!wall) return;
+    setSelection(pushed.slug ? selectionFor(board, pushed.slug, pushed.params) : null);
+    if (!wall || !pushed.slug) return;
     const timer = setTimeout(() => setSelection(null), PUSHED_DRAWER_MS);
     return () => clearTimeout(timer);
   }, [pushed?.at, boardReady]);

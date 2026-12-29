@@ -37,6 +37,25 @@ test("show me X opens it over the stream, show everything closes it", async ({ p
   await expect(page.getByRole("dialog").getByRole("heading", { name: "VRAM supply" })).toBeVisible();
   expect(await say("Show everything")).toBe("Showing everything.");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Globe" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("a screen named in chat is shown in every open window, and closing returns to the main one", async ({ page, context }) => {
+  const other = await context.newPage();   // the same browser: the two share what it remembers
+  await page.goto("/");
+  await other.goto("/");
+  const on = (window: typeof page, name: string) =>
+    expect(window.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+  await on(page, "Globe");
+  await on(other, "Globe");
+  for (const [screen, tab] of [["news", "News"], ["stocks", "Stocks"]]) {
+    expect(await say(`Show screen ${screen}`)).toBe(`The ${screen} is on screen.`);
+    await on(page, tab);
+    await on(other, tab);
+  }
+  expect(await say("Show everything")).toBe("Showing everything.");
+  await on(page, "Globe");
+  await on(other, "Globe");
 });
 
 test("a level change reaches Telegram once and lands in the banner", async ({ page }) => {
