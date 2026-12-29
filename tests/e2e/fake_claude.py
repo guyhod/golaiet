@@ -27,7 +27,7 @@ same thing every time.
     Remove component <title>              remove_component
     Undo the dashboard                    list_dashboard_versions, then restore_dashboard to before the last change
     Request <type>: <what it draws>       request_component_type
-    Fix <what is wrong>: <what should be>  request_fix
+    Change <what is>: <what is wanted>    request_change
     Mark <title> <level>                  record_assessment at that level
     Practice <title>                      create_tracker (practice kind, a gap)
     Did <title>                           record_observation on the day the message was sent
@@ -195,9 +195,9 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
     if words and words[0].lower() == "request":
         name, _, draws = " ".join(words[1:]).partition(": ")
         return "request_component_type", {"name": name, "draws": draws, "needs": {"at": "the day"}}, f"The type {name} was asked for."
-    if words and words[0].lower() == "fix":
-        wrong, _, expected = " ".join(words[1:]).partition(": ")
-        return "request_fix", {"wrong": wrong, "expected": expected}, "The fix was asked for."
+    if words and words[0].lower() == "change":
+        now, _, wanted = " ".join(words[1:]).partition(": ")
+        return "request_change", {"now": now, "wanted": wanted}, "The change was asked for."
     if words and words[0].lower() == "mark":
         title, level = " ".join(words[1:-1]), words[-1].lower()
         return "record_assessment", {"slug": slug_of(title), "state": {"level": level},

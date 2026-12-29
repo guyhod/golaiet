@@ -282,7 +282,7 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 5. A run that failed, or that a stopped scheduler left half done, leaves a reply that says so, and is not run again.
 6. Golaiet writes first with `message_agent`, when the admin asks for it. The message waits like a reply, and the session that hears the answer is shown what was asked, since another session asked it.
 7. The agent with `speaks_for_admin` is the one the admin talks through instead of Telegram. Its session has the tools, the rules and the conventions of his own conversation, and it gets the alerts, the failure notices and the Friday brief. While Telegram's credentials are set, alerts and notices go there too, and an alert counts as delivered only once Telegram took it. Nothing wakes the agent: what waits reaches him when the agent next looks.
-8. The agent with `writes_component_types` is the coding agent. `request_component_type` (`chat/coding_agent.py`) checks a description, stores it as a row and leaves it as a message; the agent collects it on its own schedule, writes the type and opens a pull request (`docs/ops/AGENTS.md`, section 6). `request_fix` leaves a message in the same way, with what is wrong and what should happen, checked by the same rules. `message_agent` does not reach it, and its refusal says which tools do.
+8. The agent with `writes_component_types` is the coding agent. `request_component_type` (`chat/coding_agent.py`) checks a description, stores it as a row and leaves it as a message; the agent collects it on its own schedule, writes the type and opens a pull request (`docs/ops/AGENTS.md`, section 6). `request_change` asks for any other change to the code (a fix, an ability, a feature, behaviour, looks): a message left in the same way, with what there is now and what is wanted, checked by the same rules. `message_agent` does not reach it, and its refusal says which tools do.
 
 ## 5. The agent's tools (MCP, stdio)
 
@@ -304,7 +304,7 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `search_observations(query, slug?, since?)` | full-text over summaries |
 | `create_reminder(slug, text, at?, repeat?)` | a text sent to the admin at one time, or repeating by a crontab; `list_reminders()`, `update_reminder(…)` and `delete_reminder(slug)` beside it |
 | `request_component_type(name, draws, config?, needs?, takes?)` | asks the coding agent for a type that no component has; an address, code or a life tracker's name is refused |
-| `request_fix(wrong, expected)` | asks the coding agent for a fix or a change to Golaiet itself, when the admin asks; refused what a component type is, and in a scheduled run |
+| `request_change(now, wanted)` | asks the coding agent for any change to Golaiet's code (a fix, an ability, a feature, behaviour, looks), when the admin asks; refused what a component type is, and in a scheduled run |
 | `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations, and never to the coding agent |
 | `add_note(slug, text)` | appends one dated line to the lane's own file in the vault, when Guy asks for a note; the only write outside the database |
 
@@ -361,7 +361,7 @@ goes through the Django ORM, in whichever process it happens.
 
 The MCP server is not a wrapper around Django. It **is** a Django process,
 the same code and settings as `web` and `scheduler`, whose only job is to
-expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries, twenty-eight with the versions, twenty-nine with `request_component_type`, thirty with `request_fix`) to the CLI over a pipe.
+expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries, twenty-eight with the versions, twenty-nine with `request_component_type`, thirty with `request_change`) to the CLI over a pipe.
 
 ```
 Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [ORM → Postgres]

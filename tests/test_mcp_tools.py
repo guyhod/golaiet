@@ -50,7 +50,7 @@ def call_through_server(method: str, params: dict, timeout: float = 20) -> dict:
 def test_tools_list_keeps_names_docs_and_schemas():
     listed = {tool["name"]: tool for tool in call_through_server("tools/list", {})["tools"]}
     assert set(listed) == {"list_trackers", "get_tracker", "create_tracker", "update_tracker", "record_observation",
-                           "search_observations", "record_assessment", "raise_alert", "set_focus", "add_note", "message_agent", "request_component_type", "request_fix",
+                           "search_observations", "record_assessment", "raise_alert", "set_focus", "add_note", "message_agent", "request_component_type", "request_change",
                            "list_pages", "add_page", "update_page", "remove_page", "list_component_types", "describe_data", "run_query",
                            "list_components", "add_component", "update_component", "remove_component",
                            "list_dashboard_versions", "restore_dashboard",

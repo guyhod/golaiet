@@ -715,16 +715,17 @@ def request_component_type(name: str, draws: str, config: dict | None = None, ne
             "still_to_come": ["the agent collects the request", "it opens a pull request", "the admin merges and deploys it"]}
 
 
-def request_fix(wrong: str, expected: str) -> dict:
-    """Ask the coding agent to fix or change Golaiet itself (the dashboard, the tools, what they do), when the admin asks
-    for it: to pass a fix on to the agent that writes code, whatever he calls that agent, is this. The agent collects the
+def request_change(now: str, wanted: str) -> dict:
+    """Ask the coding agent for any change to Golaiet's own code, when the admin asks for it: a fix, a new ability or
+    feature, how it behaves, how the dashboard looks and is used. To pass work on to the agent that writes code,
+    whatever he calls that agent, is this. The agent collects the
     request when it next looks and opens a pull request; nothing changes until the admin has merged and deployed it. The
     request goes to a public repository: plain sentences, with no address, file name or code, and nothing of what the
-    admin tracks or said. wrong: what happens now, where and after what, 600 characters at most. expected: what should
-    happen instead, 400 at most. A component type that is missing is request_component_type instead."""
+    admin tracks or said. now: what there is today, or what goes wrong, where and after what, 600 characters at most.
+    wanted: what should be there or happen instead, and how he will see that it does, 1500 at most. One change in a request. A component type that is missing is request_component_type instead."""
     if _on_its_own():
-        raise ValueError("a scheduled run asks for no fix; the admin asks for that")
-    message = coding_agent.request_fix(wrong, expected, run_id=_run_id())
+        raise ValueError("a scheduled run asks for no change to the code; the admin asks for that")
+    message = coding_agent.request_change(now, wanted, run_id=_run_id())
     agent = message.conversation.mcp_agent
     return {"message_id": message.pk, "agent": agent.name, "agent_last_seen_at": _local(agent.last_seen_at) if agent.last_seen_at else None,
             "still_to_come": ["the agent collects the request", "it opens a pull request", "the admin merges and deploys it"]}
@@ -802,7 +803,7 @@ def message_agent(name: str, text: str) -> dict:
     if agent is None:
         coder = coding_agent.the_agent()
         raise ValueError(f"no message was left for {name!r}; the agents that take one: {', '.join(known.values_list('name', flat=True)) or 'none'}"
-                         + (f". {coder.name} is connected too and writes code: ask it with request_fix, or with request_component_type for a "
+                         + (f". {coder.name} is connected too and writes code: ask it with request_change, or with request_component_type for a "
                             "component type that is missing" if coder else ""))
     written = mcp_agents.write(agent, text.strip(), _run_id())
     return {"agent": agent.name, "message_id": written.pk, "last_seen_at": _local(agent.last_seen_at) if agent.last_seen_at else None}
@@ -901,5 +902,5 @@ def delete_reminder(slug: str) -> dict:
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
        record_assessment, raise_alert, set_focus, list_pages, add_page, update_page, remove_page, list_component_types,
        describe_data, run_query, list_components, add_component, update_component, remove_component,
-       list_dashboard_versions, restore_dashboard, request_component_type, request_fix, add_note,
+       list_dashboard_versions, restore_dashboard, request_component_type, request_change, add_note,
        message_agent, create_reminder, list_reminders, update_reminder, delete_reminder)
