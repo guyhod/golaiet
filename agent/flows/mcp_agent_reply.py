@@ -6,7 +6,7 @@ collects it.
 
 What the agent that speaks for the admin brings is his, so its session has the
 tools, the rules and the conventions of his own conversation. Any other
-agent's session can read what is tracked, without the life trackers, and
+agent's session can read what is tracked, without the life trackers and the journals, and
 change nothing. The agent that writes component types gets less: its session
 can say what a component type is, and reaches nothing that is tracked."""
 from zoneinfo import ZoneInfo

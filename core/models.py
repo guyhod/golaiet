@@ -8,6 +8,8 @@ assessment pushed to Guy. A Page is a tab of the dashboard and a Component one
 thing on it, both rows the agent writes. Focus is the one row that says what
 the dashboard shows."""
 from django.db import models
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast, Coalesce
 
 from . import kinds
 
@@ -22,7 +24,8 @@ class Tracker(models.Model):
     - `kind`: how it is tracked. A module under core/kinds that owns the subject
       and payload schemas, the ordered levels, the prompts that collect and judge,
       the alert rule and the default jobs (`topic`, `country_risk`, `stock`, and
-      the two kinds of Guy's own life, `practice` and `campaign`).
+      the two kinds of Guy's own life, `practice` and `campaign`, and `journal`,
+      whose entries have the fields that the subject names).
     - `brief`: the standing instructions in plain text, rendered into every prompt
       for this tracker. The thesis lives here, where Guy can read and edit it.
     - `view` / `view_params`: how the dashboard shows it when it has focus.
@@ -66,6 +69,16 @@ class Tracker(models.Model):
         return f"{self.kind}/{self.slug}"
 
 
+class Observations(models.QuerySet):
+    def counted(self):
+        """Without what a person took back: neither an observation that a later one retracts or replaces, nor
+        the retraction itself. One that replaces another stands in its place and counts."""
+        older = Coalesce(KeyTextTransform("retracts", "payload"), KeyTextTransform("replaces", "payload"))
+        taken_back = (Observation.objects.filter(tracker__kind__in=kinds.TAKEN_BACK, payload__has_any_keys=["retracts", "replaces"])
+                      .annotate(_older=Cast(older, models.BigIntegerField())).filter(_older__isnull=False))
+        return self.exclude(payload__has_key="retracts").exclude(pk__in=taken_back.values("_older"))
+
+
 class Observation(models.Model):
     """A dated fact about one tracker. source_url is unique per tracker so a
     re-run cannot file the same page twice; an observation without a URL (a
@@ -81,6 +94,8 @@ class Observation(models.Model):
     job_run = models.ForeignKey("scheduler.JobRun", null=True, blank=True, on_delete=models.SET_NULL,
                                 related_name="observations")
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = Observations.as_manager()
 
     class Meta:
         ordering = ["-observed_at"]

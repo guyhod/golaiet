@@ -43,13 +43,19 @@ def _assessment(assessment: Assessment) -> dict:
             "evidence_ids": [observation.pk for observation in assessment.evidence.all()]}
 
 
+def _observations(tracker: Tracker):
+    """A tracker's observations as a screen shows them: a journal's without what was taken back or replaced."""
+    return tracker.observations.counted() if tracker.kind == "journal" else tracker.observations.all()
+
+
 def _tracker(tracker: Tracker) -> dict:
-    latest = tracker.observations.order_by("-observed_at").first()
+    observations = _observations(tracker)
+    latest = observations.order_by("-observed_at").first()
     judged = tracker.assessments.order_by("-at").first()
     levels = kinds.get(tracker.kind).LEVELS
     level = judged.level if judged else None
     return {"slug": tracker.slug, "title": tracker.title, "kind": tracker.kind, "status": tracker.status,
-            "view": tracker.view, "subject": tracker.subject, "observations": tracker.observations.count(),
+            "view": tracker.view, "subject": tracker.subject, "observations": observations.count(),
             "latest_observation_at": latest.observed_at if latest else None,
             "level": level, "level_rank": levels.index(level) if level in levels else -1,
             "latest_assessment": _assessment(judged) if judged else None}
@@ -85,12 +91,12 @@ def tracker_detail(request, slug: str, limit: int = 50, sourced: bool = False, a
     price view takes from /prices instead. including names one observation
     that is returned whatever its age: the one a focus points at."""
     tracker = get_object_or_404(Tracker, slug=slug)
-    recent = tracker.observations.order_by("-observed_at")
+    recent = _observations(tracker).order_by("-observed_at")
     if sourced:
         recent = recent.exclude(source_url="")
     recent = list(recent[:max(1, min(limit, 500))])
     if including and including not in [observation.pk for observation in recent]:
-        recent += tracker.observations.filter(pk=including)
+        recent += _observations(tracker).filter(pk=including)
     judged = tracker.assessments.prefetch_related("evidence").order_by("-at")[:max(1, min(assessments, 500))]
     return dict(_tracker(tracker), brief=tracker.brief,
                 recent_assessments=[_assessment(assessment) for assessment in judged],

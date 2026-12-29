@@ -62,17 +62,17 @@ def _change(what: str, why: str):
     return versions.change(what, message_id=_message_id(), job_run_id=_run_id(), why=why if _on_its_own() else "")
 
 
-def _hides_life() -> bool:
+def _hides_private() -> bool:
     return _other_agent() is not None
 
 
 def _trackers():
     """The trackers this session may know of: every one; for an agent that does not speak for the admin all but
-    the life trackers; and for the one that writes component types none."""
+    his life trackers and journals; and for the one that writes component types none."""
     other = _other_agent()
     if other is None:
         return Tracker.objects.all()
-    return Tracker.objects.none() if other.writes_component_types else Tracker.objects.exclude(kind__in=kinds.LIFE)
+    return Tracker.objects.none() if other.writes_component_types else Tracker.objects.exclude(kind__in=kinds.PRIVATE)
 
 
 def _local(moment: datetime) -> str:
@@ -200,7 +200,7 @@ def _next_fire(schedule: str) -> str:
 
 def list_trackers(kind: str | None = None) -> list[dict]:
     """List the trackers, one short row each: slug, title, kind, status and the level of the latest
-    judgment. kind: only that kind (topic, country_risk, stock, practice, campaign). Use get_tracker
+    judgment. kind: only that kind (topic, country_risk, stock, practice, campaign, journal). Use get_tracker
     for one tracker's brief, state and observations."""
     # One short row: with every tracker's whole latest state the listing outgrew what the CLI
     # accepts as a tool result (25,000 tokens) once the country records were in.
@@ -228,21 +228,25 @@ def get_tracker(slug: str, observations: int = 20) -> dict:
 def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, cadence: str = "weekly") -> dict:
     """Start tracking something new. slug: short, lowercase, hyphens (e.g. vram-supply, isr).
     kind: topic (a web-researched subject; also any number to follow over time, such as a rate or a price), country_risk (one country's war risk and peace score),
-    stock (a listed company against a buy price), practice (a habit of Guy's, counted from his reports) or
-    campaign (a lane of stations on his life map). subject: the kind's fields (topic: {"query": ..., "regions": [...]},
+    stock (a listed company against a buy price), practice (a habit of Guy's, counted from his reports),
+    campaign (a lane of stations on his life map) or journal (anything else that is told and not looked up, each
+    entry with fields that you define: numbers, words, yes or no). subject: the kind's fields (topic: {"query": ..., "regions": [...]},
     with "reading": the number to read on every run, in words, and "unit": its unit, when a number is to be followed;
     country_risk: {"iso3": "ISR"}, with "desk": ["security", "political_stability"] for a daily news desk on those
     lenses; stock: {"ticker": "CEG", "good_below": 170}; practice: {"color": "green" for days without something he
     wants to avoid (a streak that an event breaks; a long streak is good) or "red" for something he wants to happen
     (a gap that an event closes; a long gap is what the alert is for), "started": "YYYY-MM-DD", "alert_after": days,
     red only};
-    campaign: {"short": a short name for the map}, all optional).
-    brief: standing instructions in full sentences (for a stock: the thesis; for a practice: what counts as an
-    event and how it is dated).
+    campaign: {"short": a short name for the map}, all optional; journal: {"fields": [{"name": "hours", "type":
+    "number", "label": the word on the screen in his language, "unit": "h", "min": 0, "max": 24}, {"name": "kind",
+    "type": "text", "options": the words it may be, when it is one of a few}, {"name": "alone", "type": "bool"}]},
+    where only name and type are needed and "required": true is for a field no entry makes sense without).
+    brief: standing instructions in full sentences (for a stock: the thesis; for a practice or a journal: what counts as an
+    event or an entry and how it is dated).
     cadence: hourly, daily, weekly, or, when he names an hour or a day, a crontab in his time zone, 'minute hour
     day-of-month month day-of-week' with the days by name ('0 18 * * wed', '30 9 * * sun,tue'), once an hour at most;
-    a topic is judged on Mondays whatever its cadence (stock news: daily; prices tick on their own every 15 minutes). A practice
-    and a campaign have no schedule and ignore it.
+    a topic is judged on Mondays whatever its cadence (stock news: daily; prices tick on their own every 15 minutes). A practice,
+    a campaign and a journal have no schedule and ignore it.
     Creates the tracker and its jobs; returns when the first run is. For a practice or a campaign the result
     carries on_board: false means it is recorded and not drawn (the pulse row and the map are full, or a lane
     has no stations yet); say so in the reply."""
@@ -263,9 +267,10 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
 def update_tracker(slug: str, brief: str | None = None, cadence: str | None = None, status: str | None = None,
                    subject: dict | None = None, title: str | None = None) -> dict:
     """Change an existing tracker: a new brief (replaces the old one in full), a new cadence
-    (hourly, daily, weekly or a crontab, as in create_tracker; a practice and a campaign have none), its status (active; paused: off the board,
+    (hourly, daily, weekly or a crontab, as in create_tracker; a practice, a campaign and a journal have none), its status (active; paused: off the board,
     still recorded; archived), a new subject (the kind's fields in full, e.g. a stock's new good_below, a
-    country's desk lenses; for a practice or a campaign only the fields that change, null to remove one), or a
+    country's desk lenses; for a practice or a campaign only the fields that change, null to remove one; a
+    journal's whole list of fields, where one that entries already hold keeps its name, type and unit), or a
     new title (a practice is renamed when its definition changes). Omitted fields are untouched. With a new
     subject or cadence the result carries jobs: when each runs next."""
     tracker = _trackers().get(slug=slug)
@@ -282,7 +287,10 @@ def update_tracker(slug: str, brief: str | None = None, cadence: str | None = No
             # A life subject holds presentation the agent did not write (the lane's place on the map,
             # its short name), so a partial subject changes the fields it names and keeps the rest.
             subject = {field: value for field, value in {**tracker.subject, **subject}.items() if value is not None}
-        tracker.subject = kind_module.validate_subject(subject)
+        subject = kind_module.validate_subject(subject)
+        if hasattr(kind_module, "check_change"):
+            kind_module.check_change(tracker, subject)
+        tracker.subject = subject
         changed.append("subject")
     if brief is not None:
         if not brief.strip():
@@ -307,15 +315,22 @@ def update_tracker(slug: str, brief: str | None = None, cadence: str | None = No
 def record_observation(slug: str, observed_at: str, source_url: str, summary: str, payload: dict | None = None) -> dict:
     """File one fact for a tracker. observed_at: ISO date or datetime the fact was published or happened.
     source_url: where it comes from (required for web findings; empty for what Guy reports himself).
-    summary: one or two sentences in your words with the figure if there is one; on a practice or a campaign,
-    Guy's own words. payload: only the fields the tracker kind allows (campaign: {"station": id} when the fact
-    is about one station; practice: {"retracts": id} to take back a wrong observation).
+    summary: one or two sentences in your words with the figure if there is one; on a practice, a campaign or
+    a journal, Guy's own words. payload: only the fields the tracker kind allows (campaign: {"station": id} when the fact
+    is about one station; practice: {"retracts": id} to take back a wrong observation; journal: a value for each of its
+    own fields that he told, and never one he did not. A journal's entry is not edited: {"replaces": id, and only the fields that
+    change, null to empty one} puts another in its place, with observed_at the time the entry is for, and {"retracts": id} takes it back).
     A source_url already filed for this tracker is not filed again, except as a topic's reading (payload
     {"figure": number, "reading": true}), which is one page read again and again. For a practice the result carries day (the
     event day), previous_day (the event day before it) and days_between."""
     tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
-    payload = kind_module.validate_payload(payload or {})
+    if hasattr(kind_module, "entry"):   # the tracker's own fields, and not the kind's
+        if source_url:
+            raise ValueError(f"an entry of a {tracker.kind} has no source_url: leave it empty, and keep a link in a text field")
+        payload = kind_module.entry(tracker, payload or {})
+    else:
+        payload = kind_module.validate_payload(payload or {})
     if not summary.strip():
         raise ValueError("summary must not be empty")
     if payload.get("reading") and not tracker.subject.get("reading"):
@@ -589,11 +604,12 @@ def describe_data(kind: str | None = None) -> dict:
     "all"; one that was archived is only in a list of slugs. columns: a name of yours for each field; in a grouped query also {"field": ..., "take": ...} for a
     column of its own take, and "bucket" is the start of the hour, day, week or month. order: columns, - for largest
     first; the limit keeps the first rows of the order, so put the newest first. A list with one row for each
-    tracker and its latest numbers is from trackers: latest.price, change.price, state.level."""
+    tracker and its latest numbers is from trackers: latest.price, change.price, state.level. A journal's fields are
+    its own: payload.<field> on observations, and latest.<field> on trackers for a number."""
     names = (kind,) if kind else kinds.NAMES
     for name in names:
         kinds.get(name)
-    return queries.describe([name for name in names if name not in kinds.LIFE or not _hides_life()])
+    return queries.describe([name for name in names if name not in kinds.PRIVATE or not _hides_private()], _trackers())
 
 
 def run_query(query: dict) -> dict:

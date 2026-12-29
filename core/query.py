@@ -62,24 +62,40 @@ def numbers(kind_names) -> dict[str, list[tuple[str, dict]]]:
     return offered
 
 
-def _of_json(kind_names, holder: str) -> dict[str, str]:
-    """The keys of a JSON column over these kinds: the kind's own field names, and what each holds. A key that is
-    a number in one kind and something else in another is read as the number, and is empty where it is not one."""
+def declared(trackers) -> dict[str, dict[str, type]]:
+    """The payload fields that trackers name for themselves (a journal's), by tracker."""
+    own = [kind for kind in kinds.NAMES if hasattr(kinds.get(kind), "payload_fields")]
+    return {slug: kinds.get(kind).payload_fields(subject)
+            for slug, kind, subject in trackers.filter(kind__in=own).order_by("slug").values_list("slug", "kind", "subject")}
+
+
+def _numbers_of(own: dict[str, dict[str, type]]) -> set[str]:
+    """The names of the fields among these that hold a number."""
+    return {name for shape in own.values() for name, expected in shape.items() if TYPE_WORDS[expected] == "number"}
+
+
+def _of_json(shapes, holder: str) -> dict[str, str]:
+    """The keys of a JSON column, over the shapes it has in several kinds and trackers, and what each holds. A key
+    that is a number in one and something else in another is read as the number, and is empty where it is not one."""
     found: dict[str, str] = {}
-    for kind in kind_names:
-        for key, expected in kinds.fields(kind)[holder].items():
+    for shape in shapes:
+        for key, expected in shape.items():
             word, name = TYPE_WORDS.get(expected, "json"), f"{holder}.{key}"
             found[name] = word if found.get(name, word) == word else "number" if "number" in (word, found[name]) else "json"
     return found
 
 
-def fields(table: str, kind_names) -> dict[str, str]:
-    """Every field that a query on this table can name for trackers of these kinds, with its type."""
-    found = {**OWN[table], **TRACKER, **_of_json(kind_names, "subject")}
+def fields(table: str, kind_names, own: dict[str, dict[str, type]]) -> dict[str, str]:
+    """Every field that a query on this table can name for trackers of these kinds, with its type. own: the
+    payload fields that those trackers name for themselves, as `declared` returns them."""
+    shapes = [kinds.fields(kind) for kind in kind_names]
+    found = {**OWN[table], **TRACKER, **_of_json([shape["subject"] for shape in shapes], "subject")}
     if table == "observations":
-        found |= _of_json(kind_names, "payload")
+        found |= _of_json([*(shape["payload"] for shape in shapes), *own.values()], "payload")
     if table in ("assessments", "trackers"):
-        found |= _of_json(kind_names, "state")
+        found |= _of_json([shape["state"] for shape in shapes], "state")
+    if table == "trackers":
+        found |= {f"{word}.{name}": "number" for name in sorted(_numbers_of(own)) for word in OF_A_NUMBER}
     for name, offers in numbers(kind_names).items():
         if table == "trackers":
             found |= {f"{word}.{name}": "number" for word in OF_A_NUMBER}
@@ -114,6 +130,13 @@ def _which_trackers(wanted, known) -> tuple[object, tuple]:
     if missing:
         raise ValueError(f"no tracker is named {', '.join(missing)}; list_trackers has the names")
     return list(dict.fromkeys(wanted)), tuple(sorted(set(found.values())))
+
+
+def _chosen(chosen, known):
+    """The trackers that a checked choice means, the archived ones among them too."""
+    if isinstance(chosen, list):
+        return known.filter(slug__in=chosen)
+    return known.filter(**chosen) if isinstance(chosen, dict) else known
 
 
 def _known_field(name, there: dict[str, str], table: str, label: str) -> str:
@@ -217,7 +240,7 @@ def check(query, known) -> dict:
     if table not in MODELS:
         raise ValueError(f"query.from must be one of {', '.join(MODELS)}")
     chosen, kind_names = _which_trackers(query.get("trackers"), known)
-    there = fields(table, kind_names)
+    there = fields(table, kind_names, declared(_chosen(chosen, known)))
     where = query.get("where") or []
     if not isinstance(where, list) or len(where) > MOST_FILTERS:
         raise ValueError(f"query.where must be a list of conditions, {MOST_FILTERS} at most")
@@ -267,28 +290,34 @@ def _inside(path: str, holder: str, form: str):
     return Case(When(Exact(_type_of(value), Value("number")), then=Cast(KeyTextTransform(last, reached), FloatField())), output_field=FloatField())
 
 
-def _number_rows(name: str, table: str, tracker_kind: str):
-    """A number of the kinds as a field of the rows it is kept in: null on a row that does not carry it."""
+def _number_rows(name: str, table: str, tracker_kind: str, own=frozenset()):
+    """A number of the kinds as a field of the rows it is kept in: null on a row that does not carry it. own: the
+    numbers that trackers name for themselves, when those are meant too."""
     whens = [When(Q(**{tracker_kind: kind}, **{f"payload__{key}": value for key, value in measure.get("only", {}).items()}),
                   then=_inside(measure["field"], "payload" if table == "observations" else "state", "number"))
-             for kind, measure in numbers(kinds.NAMES)[name] if f"{measure['from']}s" == table]
+             for kind, measure in numbers(kinds.NAMES).get(name, ()) if f"{measure['from']}s" == table]
+    if name in own and table == "observations":
+        whens += [When(**{tracker_kind: kind}, then=_inside(name, "payload", "number")) for kind in kinds.NAMES if hasattr(kinds.get(kind), "payload_fields")]
     return Case(*whens, output_field=FloatField())
 
 
-def _newest(name: str, wanted: str, before: str | None = None):
+def _newest(name: str, wanted: str, own, before: str | None = None):
     """Of a tracker's rows that carry this number: the newest one's value or time, before a day when one is given."""
     found = []
-    for table in sorted({f"{measure['from']}s" for _, measure in numbers(kinds.NAMES)[name]}):
+    kept_in = {f"{measure['from']}s" for _, measure in numbers(kinds.NAMES).get(name, ())} | ({"observations"} if name in own else set())
+    for table in sorted(kept_in):
         time = TIMES[table]
-        rows = MODELS[table].objects.filter(tracker=OuterRef("pk")).annotate(_n=_number_rows(name, table, "tracker__kind")).filter(_n__isnull=False)
+        rows = Observation.objects.counted() if name in own and table == "observations" else MODELS[table].objects.all()
+        rows = rows.filter(tracker=OuterRef("pk")).annotate(_n=_number_rows(name, table, "tracker__kind", own)).filter(_n__isnull=False)
         if before:
             rows = rows.annotate(_d=TruncDate(time, tzinfo=timezone.get_current_timezone())).filter(_d__lt=OuterRef(before))
         found.append(Subquery(rows.order_by(f"-{time}", "-pk").values("_n" if wanted == "value" else time)[:1]))
     return Coalesce(*found) if len(found) > 1 else found[0]
 
 
-def _expression(field: str, table: str, form: str = "json"):
-    """A field as Django reads it off a row of the table. form is for the fields inside JSON."""
+def _expression(field: str, table: str, form: str = "json", own=frozenset()):
+    """A field as Django reads it off a row of the table. form is for the fields inside JSON; own holds the
+    numbers that the query's trackers name for themselves."""
     head, _, rest = field.partition(".")
     if head == "tracker":
         return F(rest if table == "trackers" else f"tracker__{rest}")
@@ -300,13 +329,13 @@ def _expression(field: str, table: str, form: str = "json"):
         if head == "state":
             return Subquery(Assessment.objects.filter(tracker=OuterRef("pk")).order_by("-at", "-pk").annotate(_s=_inside(rest, "state", form)).values("_s")[:1])
         if head == "latest":
-            return _newest(rest, "value")
+            return _newest(rest, "value", own)
         if head == "previous":
-            return _newest(rest, "value", before=f"_day_{rest}")
+            return _newest(rest, "value", own, before=f"_day_{rest}")
         if head == "change":
-            return _newest(rest, "value") - _newest(rest, "value", before=f"_day_{rest}")
-        rows, time = (Observation, "observed_at") if field == "observed_at" else (Assessment, "at")
-        return Subquery(rows.objects.filter(tracker=OuterRef("pk")).order_by(f"-{time}", "-pk").values(time)[:1])
+            return _newest(rest, "value", own) - _newest(rest, "value", own, before=f"_day_{rest}")
+        rows, time = (Observation.objects.counted(), "observed_at") if field == "observed_at" else (Assessment.objects, "at")
+        return Subquery(rows.filter(tracker=OuterRef("pk")).order_by(f"-{time}", "-pk").values(time)[:1])
     if field in numbers(kinds.NAMES):
         return _number_rows(field, table, "tracker__kind")
     return F(field)
@@ -316,13 +345,13 @@ def _in_json(field: str) -> bool:
     return field.partition(".")[0] in ("payload", "state", "subject")
 
 
-def _condition(rows, place: int, condition: dict, table: str, kind: str):
+def _condition(rows, place: int, condition: dict, table: str, kind: str, own):
     """The rows narrowed by one condition."""
     name, op, value = f"_w{place}", condition["op"], condition["value"]
     form = "json"
     if _in_json(condition["field"]):
         form = "number" if kind == "number" and op not in ("exists",) else "text" if kind == "text" or op == "contains" else "json"
-    rows = rows.annotate(**{name: _expression(condition["field"], table, form)})
+    rows = rows.annotate(**{name: _expression(condition["field"], table, form, own)})
     if op == "exists":
         missing = Q(**{f"{name}__isnull": True})
         if kind == "text" and not _in_json(condition["field"]):   # a text column holds an empty text for none
@@ -344,11 +373,11 @@ def _condition(rows, place: int, condition: dict, table: str, kind: str):
     return rows.filter(**{f"{name}__{'exact' if op == 'eq' else op}": value})
 
 
-def _taken(rows, name: str, column: dict, table: str, kind: str):
+def _taken(rows, name: str, column: dict, table: str, kind: str, own):
     """The rows with one column of a grouped query as an aggregate of the group."""
     take, source = column["take"], f"_v{name}"
     form = "number" if kind == "number" else "json"
-    rows = rows.annotate(**{source: _expression(column["field"], table, form)})
+    rows = rows.annotate(**{source: _expression(column["field"], table, form, own)})
     there = Q(**{f"{source}__isnull": False})
     if take in ("last", "first"):
         newest = "-" if take == "last" else ""
@@ -361,20 +390,13 @@ def _taken(rows, name: str, column: dict, table: str, kind: str):
 def _base(checked: dict, known):
     """The rows of the query's table that belong to its trackers."""
     table, chosen = checked["from"], checked["trackers"]
-    if isinstance(chosen, list):
-        trackers = known.filter(slug__in=chosen)
-    else:   # a tracker that was put away is drawn only where it is named
-        trackers = known.exclude(status=Tracker.Status.ARCHIVED)
-        trackers = trackers.filter(**chosen) if isinstance(chosen, dict) else trackers
+    trackers = _chosen(chosen, known)
+    if not isinstance(chosen, list):   # a tracker that was put away is drawn only where it is named
+        trackers = trackers.exclude(status=Tracker.Status.ARCHIVED)
     if table == "trackers":
         return trackers
-    rows = MODELS[table].objects.filter(tracker__in=trackers)
-    if table == "observations":
-        # What a person took back does not count, and neither does the taking back.
-        retractions = Observation.objects.filter(tracker__in=trackers, tracker__kind="practice", payload__has_key="retracts")
-        taken_back = [payload["retracts"] for payload in retractions.values_list("payload", flat=True)]
-        rows = rows.exclude(payload__has_key="retracts").exclude(pk__in=taken_back) if taken_back else rows
-    return rows
+    rows = Observation.objects.counted() if table == "observations" else MODELS[table].objects.all()
+    return rows.filter(tracker__in=trackers)
 
 
 def _cell(value):
@@ -392,21 +414,26 @@ def run(checked: dict, known) -> dict:
     chosen = checked["trackers"]
     kind_names = tuple(set(known.filter(slug__in=chosen).values_list("kind", flat=True))) if isinstance(chosen, list) \
         else (chosen["kind"],) if isinstance(chosen, dict) else kinds.NAMES
-    there = {**fields(table, kinds.NAMES), **fields(table, kind_names), "bucket": "time"}
+    declared_by_chosen = declared(_chosen(chosen, known))
+    own = _numbers_of(declared_by_chosen)
+    there = {**fields(table, kinds.NAMES, {}), **fields(table, kind_names, declared_by_chosen), "bucket": "time"}
     rows = _base(checked, known)
     named = [condition["field"] for condition in checked["where"]] + [column["field"] for column in columns] + (group["by"] if group else [])
+    gone = sorted({field for field in named if field not in there})
+    if gone:   # a journal named it, and no longer does or was deleted
+        raise ValueError(f"no tracker of this query has {', '.join(gone)} any more")
     if table == "trackers":
         zone = timezone.get_current_timezone()
         for name in sorted({field.partition(".")[2] for field in named if field.startswith(("previous.", "change."))}):
-            rows = rows.annotate(**{f"_day_{name}": TruncDate(_newest(name, "time"), tzinfo=zone)})
+            rows = rows.annotate(**{f"_day_{name}": TruncDate(_newest(name, "time", own), tzinfo=zone)})
     for place, condition in enumerate(checked["where"]):
-        rows = _condition(rows, place, condition, table, there[condition["field"]])
+        rows = _condition(rows, place, condition, table, there[condition["field"]], own)
 
     slug = "slug" if table == "trackers" else "tracker__slug"
     places = {column["name"]: f"_c{place}" for place, column in enumerate(columns)}
     kinds_of = {column["name"]: "number" if column.get("take") == "count" else there[column["field"]] for column in columns}
     if group:
-        keys = {f"_g{place}": _expression(field, table, "number" if there[field] == "number" else "json") for place, field in enumerate(group["by"])}
+        keys = {f"_g{place}": _expression(field, table, "number" if there[field] == "number" else "json", own) for place, field in enumerate(group["by"])}
         if group.get("bucket"):
             keys["_bucket"] = Trunc(TIMES[table], group["bucket"], tzinfo=timezone.get_current_timezone())
         rows = rows.annotate(**keys)
@@ -414,7 +441,7 @@ def run(checked: dict, known) -> dict:
         for column in columns:
             place = places[column["name"]]
             if "take" in column:
-                rows, aggregates[place] = _taken(rows, place, column, table, there[column["field"]])
+                rows, aggregates[place] = _taken(rows, place, column, table, there[column["field"]], own)
         rows = rows.order_by().values(*keys).annotate(**aggregates)
         for column in columns:   # a column that shows what the rows are grouped by reads the group's own key
             if "take" not in column:
@@ -423,7 +450,7 @@ def run(checked: dict, known) -> dict:
         order = ["-_bucket"] if group.get("bucket") else []
         order += [key for key in keys if key != "_bucket"]
     else:
-        rows = rows.annotate(**{places[column["name"]]: _expression(column["field"], table, "number" if there[column["field"]] == "number" else "json")
+        rows = rows.annotate(**{places[column["name"]]: _expression(column["field"], table, "number" if there[column["field"]] == "number" else "json", own)
                                 for column in columns})
         about = slug
         order = ["title", "pk"] if table == "trackers" else [f"-{TIMES[table]}", "-pk"]
@@ -442,14 +469,18 @@ def run(checked: dict, known) -> dict:
             "missing": missing, "more": len(found) > limit}
 
 
-def describe(kind_names) -> dict:
-    """What a query can name, for the agent: the tables with their fields by kind, and the words of the grammar."""
+def describe(kind_names, known) -> dict:
+    """What a query can name, for the agent: the tables with their fields by kind, and the words of the grammar.
+    known: the trackers the one who asks may know of."""
     everything = {table: set(OWN[table]) | set(TRACKER) for table in MODELS}
     by_kind = {}
     for kind in kind_names:
-        by_kind[kind] = {table: {name: word for name, word in fields(table, (kind,)).items() if name not in everything[table]}
+        own = declared(known.filter(kind=kind))
+        by_kind[kind] = {table: {name: word for name, word in fields(table, (kind,), own).items() if name not in everything[table]}
                          for table in MODELS if table != "alerts"}
         by_kind[kind]["levels"] = list(kinds.get(kind).LEVELS)
+        if own:
+            by_kind[kind]["payload_of_each"] = {slug: list(shape) for slug, shape in own.items()}
     return {"fields_of_every_kind": {table: {**OWN[table], **TRACKER} for table in MODELS}, "fields_by_kind": by_kind,
             "a_trackers_row_has": OF_A_NUMBER, "ops": OPS, "takes": TAKES, "buckets": BUCKETS,
             "limits": {"rows": MOST_ROWS, "rows_unless_said": DEFAULT_ROWS, "columns": MOST_COLUMNS}}

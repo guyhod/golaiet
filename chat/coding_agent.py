@@ -7,7 +7,7 @@ opens a pull request, which the admin reads and merges or does not (docs/ops/AGE
 Golaiet reads web pages, and one of them could try to speak through it to an agent that writes code. So the
 request is words in fixed fields and nothing else: what looks like an address or like code is refused here,
 and no other message of Golaiet's own reaches that agent (`message_agent` refuses it). The repository is
-public, so a request that names a life tracker is refused too."""
+public, so a request that names a life tracker or a journal is refused too."""
 import re
 
 from django.db import transaction
@@ -62,11 +62,11 @@ def _check_fields(fields, where: str) -> dict:
     return {name: _check_words(sentence, LONGEST_SENTENCE, f"{where}.{name}") for name, sentence in fields.items()}
 
 
-def _check_no_life(texts: list[str]) -> None:
+def _check_nothing_private(texts: list[str]) -> None:
     said = " ".join(texts).lower()
-    for title in Tracker.objects.filter(kind__in=kinds.LIFE).values_list("title", flat=True):
+    for title in Tracker.objects.filter(kind__in=kinds.PRIVATE).values_list("title", flat=True):
         if re.search(rf"(?<!\w){re.escape(title.lower())}(?!\w)", said):
-            raise ValueError(f"the request says {title!r}, the name of a life tracker, and it is going to a public repository: "
+            raise ValueError(f"the request says {title!r}, the name of a tracker of his own life, and it is going to a public repository: "
                              "describe the kind of thing the component draws, not what it will be used for")
 
 
@@ -78,7 +78,7 @@ def request(name: str, draws: str, config: dict, needs: dict, takes: dict, *, as
         raise ValueError(f"there is a component type {name!r} already; list_component_types says what it takes")
     draws = _check_words(draws, LONGEST_DRAWS, "draws")
     config, needs, takes = _check_fields(config, "config"), _check_fields(needs, "needs"), _check_fields(takes, "takes")
-    _check_no_life([draws, *(part for fields in (config, needs, takes) for pair in fields.items() for part in pair)])
+    _check_nothing_private([draws, *(part for fields in (config, needs, takes) for pair in fields.items() for part in pair)])
     agent = the_agent()
     if agent is None:
         raise ValueError("no agent that writes component types is connected, so nothing was asked. The admin marks one in the "

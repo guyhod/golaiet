@@ -34,7 +34,7 @@ dashboard decides nothing: it draws what the database says.
 | `scheduler/` | `Job` rows define the schedule; a single process re-syncs APScheduler from the table every 30 s; `JobRun` is the run log, cost ledger and heartbeat | investment_engine `scheduler/` (models, jobs, dispatcher, market_hours) |
 | `agent/` | Builds the prompt, runs the Claude CLI headless with the MCP config, parses JSON, retries unparseable replies, aborts the whole loop on billing markers, tallies cost | investment_engine `scheduler/runner.py` + `agent_flow.py`; conflict map `research/runner.py` |
 | `agent/tools` (MCP server) | The agent's only way to touch Golaiet: typed tools over the Django ORM (§5) | new |
-| `kinds/` | One module per tracker kind: subject, payload and state schemas, ordered levels, prompts, the alert rule, default jobs, view name. `topic` (collect + judge as two jobs), `country_risk` (one research session that files sources and the record), `stock` (ticks and the threshold rule from one shared script, news from a daily session), and the two life kinds, which have no jobs and are filled from the conversation: `practice` (events in, the counter computed at read) and `campaign` (a small change in, the whole lane stored; `core/life.py` builds the board from both) | conflict map `research/country.py`, investment_engine `core/monitor.py` |
+| `kinds/` | One module per tracker kind: subject, payload and state schemas, ordered levels, prompts, the alert rule, default jobs, view name. `topic` (collect + judge as two jobs), `country_risk` (one research session that files sources and the record), `stock` (ticks and the threshold rule from one shared script, news from a daily session), and the two life kinds, which have no jobs and are filled from the conversation: `practice` (events in, the counter computed at read) and `campaign` (a small change in, the whole lane stored; `core/life.py` builds the board from both). `journal` has no jobs either: its subject names the fields of an entry, so one kind holds anything that is told | conflict map `research/country.py`, investment_engine `core/monitor.py` |
 | `api/` | django-ninja: trackers, observations, assessments, the life board (`/api/life`), focus (GET + SSE), health | both repos' `api/api.py` |
 | `dashboard/` | Vite + React in its own container: nginx serves the build and proxies `/api`, `/admin` and `/static` to Django. Shell (header, alert banner, main view) + a view registry keyed by tracker kind | `Life/Golaiet/Claude/dashboard-react`, conflict map `frontend/src/map` |
 
@@ -47,8 +47,8 @@ row or a JSON payload validated by the tracker kind.
 | Column | Notes |
 |---|---|
 | slug, title | `country-risk/isr`, `stock/ceg`, `topic/vram-supply` |
-| kind | `topic` / `country_risk` / `stock` / `campaign` / `practice` … selects payload schema and default view |
-| subject | JSON: `{iso3:"ISR"}` / `{ticker:"CEG", good_below:170}` / `{query:"..."}` |
+| kind | `topic` / `country_risk` / `stock` / `campaign` / `practice` / `journal`: selects payload schema and default view |
+| subject | JSON: `{iso3:"ISR"}` / `{ticker:"CEG", good_below:170}` / `{query:"..."}` / `{fields:[{name:"hours", type:"number", unit:"h"}]}` |
 | brief | TEXT. Standing instructions for collecting and judging this tracker. Editable text, rendered into prompts. The thesis lives in text, never in code (investment_engine decision, 2026-07) |
 | view, view_params | Default view and parameters for focus |
 | status | active / paused / archived |
@@ -59,6 +59,17 @@ row or a JSON payload validated by the tracker kind.
 tracker FK · observed_at · source_url (unique per tracker, so a re-run
 cannot duplicate) · kind · payload JSON (validated by tracker kind) ·
 summary · job_run FK
+
+A **journal**'s payload is checked against the fields that its own subject
+names (`core/kinds/journal.py`): a name, a type (number, text, bool), and, where
+it helps, a label for the screen, a unit, a range, the words it may be, and
+whether an entry needs it. A value that was not told is left out. Fields may be
+added at any time; one that entries hold keeps its name, type and unit, so that
+an average never mixes hours with minutes. An entry is corrected, or marked
+later ("it came true"), by one that `replaces` it: only what changes is sent,
+the whole entry is stored, and the older one stops counting. `retracts` takes
+one back. What counts is `Observation.objects.counted()`, which every query
+goes through.
 
 ### assessment  (judgments, append-only)
 tracker FK · at · state JSON (`level`, `score` as the kind defines; the
@@ -181,9 +192,12 @@ stock's price, a country's peace score, a topic's score, and a topic's
 **reading**, one number named in its subject that every collect run reads
 again, usually off the same page. On `trackers` each number is `latest.<n>`,
 `previous.<n>` (the last one of an earlier day) and `change.<n>`.
-`describe_data` gives the agent this list as it stands, from the code.
+A journal's fields come from its row and not from the code: `payload.<field>`
+on observations, and `latest.`, `previous.` and `change.<field>` on trackers
+for a number. `describe_data` gives the agent this list as it stands.
+A component whose journal lost the field, or was deleted, says so in its place.
 
-Life trackers may be drawn outside the Life screen. A query runs over the
+Life trackers and journals may be drawn on any page. A query runs over the
 trackers its asker may know of (`_trackers()`), so for an agent that does not
 speak for the admin they do not exist in it.
 
@@ -264,7 +278,7 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 1. The token names the agent. Without a known one `/mcp` serves nothing. A token is made by hand (`add_mcp_agent`) or got in one of two ways, both of which end with a token of an hour and a refresh token. By pairing (`chat/pairing.py`, OAuth's device grant): the agent asks the door for a code, and the admin types it in the admin site and approves. By a sign-in through the browser (`chat/signin.py`, OAuth's authorization code with PKCE), once `DOOR_URL` is set: the door leads the client to a page of the admin site, behind the admin's login, where he sees who asks and approves, and the browser goes back with a code that the client trades at the door. A new agent only asks; the admin may then give it full access in the admin site.
 2. `send_message` stores the message and returns; it does not wait for the answer. The listener (`chat/mcp_agents.py`) is told by Postgres and also looks at the rows every 30 s. A message nobody has taken up waits, so nothing is lost while the scheduler is down.
 3. Each agent has one conversation and one Claude session. Messages of one agent are answered in order; up to three agents are answered side by side, and none of them waits for the admin's conversation.
-4. The session of the agent that speaks for the admin reaches everything (point 7). The one that writes component types can list the types and reach nothing that is tracked (point 8). Any other agent's session has the three read tools and nothing else, and the life trackers do not exist for it, which the tools enforce from the message's own row.
+4. The session of the agent that speaks for the admin reaches everything (point 7). The one that writes component types can list the types and reach nothing that is tracked (point 8). Any other agent's session has the three read tools and nothing else, and the life trackers and the journals do not exist for it, which the tools enforce from the message's own row.
 5. A run that failed, or that a stopped scheduler left half done, leaves a reply that says so, and is not run again.
 6. Golaiet writes first with `message_agent`, when the admin asks for it. The message waits like a reply, and the session that hears the answer is shown what was asked, since another session asked it.
 7. The agent with `speaks_for_admin` is the one the admin talks through instead of Telegram. Its session has the tools, the rules and the conventions of his own conversation, and it gets the alerts, the failure notices and the Friday brief. While Telegram's credentials are set, alerts and notices go there too, and an alert counts as delivered only once Telegram took it. Nothing wakes the agent: what waits reaches him when the agent next looks.

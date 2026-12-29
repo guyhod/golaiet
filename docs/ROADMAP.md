@@ -209,6 +209,17 @@ Built in steps, each of which leaves a working system.
 
 Next: a policy that keeps foreign code out of the browser, a chart whose every option Golaiet sets, and the fixed screens as components.
 
+## Beside the phases: the journal (2026-12-28)
+
+Build: the kind `journal`, whose fields each tracker names itself. Exit test:
+1. "Track my sleep" opens a journal with fields that Golaiet chose, and the reply names them.
+2. "I slept 6 hours" is stored as a number, a value out of its range is refused in words, and what was not said stays empty.
+3. An average, a sum by category and a line over time are drawn from it with no code.
+4. An entry gets its mark later ("it came true"), and is counted once.
+5. An agent that does not speak for the admin learns nothing of it.
+
+Not in it: the loop that writes to a journal by itself.
+
 ## After Phase 5: the direction (not yet a phase)
 
 Guy's direction, stated 2026-11-11: conversations in Telegram will be many
