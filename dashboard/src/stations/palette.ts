@@ -1,5 +1,5 @@
-// The life map's palette and geometry. The map is drawn in SVG with these values as attributes, so they
-// are constants here and not CSS tokens; the panels around it take the same colours from the .life tokens.
+// The station map's palette and geometry. The map is drawn in SVG with these values as attributes, so they
+// are constants here and not CSS tokens; the Life screen's panels take the same colours from the .life tokens.
 export const PAGE = "#0d0d0d";
 export const PANEL = "#1a1a19";
 export const BORDER = "rgba(255,255,255,0.10)";
@@ -10,7 +10,6 @@ export const GRID = "#2c2c2a";
 export const AXIS = "#383835";
 export const GOOD = "#0ca30c";
 export const WARN = "#fab219";
-export const SERIOUS = "#ec835a";
 export const CRIT = "#d03b3b";
 export const CURRENT = "#3987e5";
 
@@ -39,8 +38,4 @@ export function wrap(label: string, width = 15): string[] {
   }
   if (cur) lines.push(cur);
   return lines.length <= 2 ? lines : [lines[0], lines.slice(1).join(" ").slice(0, width - 1) + "…"];
-}
-
-export function stateColor(state: "good" | "warn" | "bad"): string {
-  return state === "good" ? GOOD : state === "warn" ? WARN : CRIT;
 }

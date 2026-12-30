@@ -1,6 +1,7 @@
 // Finding things on the board and in a tracker's rows: pure, so Vitest covers it.
 import type { Assessment, Observation, TrackerDetail } from "../../api";
-import type { Board, Campaign, Selection, Station, Track } from "./types";
+import type { Campaign, Station, Track } from "../../stations/types";
+import type { Board, Selection } from "./types";
 
 /** A lane the map does not draw (paused, or no room), from its tracker: the board lists such a lane by
  *  name only, and its stations still show in Burning, the horizon, Next and the trail. */

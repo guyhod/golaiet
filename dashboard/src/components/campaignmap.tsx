@@ -1,10 +1,10 @@
-import { CampaignMap } from "../views/life/CampaignMap";
-import type { Campaign } from "../views/life/types";
+import { CampaignMap } from "../stations/CampaignMap";
+import type { Campaign } from "../stations/types";
 import type { BodyProps } from "./Frame";
 
 type Lane = Pick<Campaign, "id" | "title" | "tracks" | "burning" | "focus">;
 
-/** One campaign on the Life screen's own map, which has one size: where the component is narrower it scrolls sideways.
+/** One campaign on the map that the Life screen draws too, which has one size: where the component is narrower it scrolls sideways.
  *  A click on a station or on the title opens the campaign, and a focus marks its title. */
 export function CampaignmapBody({ component, open, pointed }: BodyProps) {
   const { lane } = component.data as { lane: Lane };

@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import type { Assessment, Observation } from "../../api";
 import { campaignsOn, dayOf, findStation, historyOf, laneOf, selectionFor } from "./lookup";
-import type { Board, Campaign } from "./types";
+import type { Campaign } from "../../stations/types";
+import type { Board } from "./types";
 
 const garden: Campaign = {
   id: "garden", title: "Garden and orchard", short: "Garden", _wide: false, _meta: "1 / 3",

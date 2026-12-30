@@ -252,7 +252,7 @@ main:has(> .page) { overflow-y: auto; }
 
 /* The Life screen. Its parts are sized in px, not rem: on a wide window it is a fixed 1920×1080 canvas
    scaled to fit, and the map inside it is SVG with px geometry. Its colours are its own tokens (the map's
-   palette, views/life/palette.ts); the app's --muted is a text colour and is left alone. */
+   palette, stations/palette.ts); the app's --muted is a text colour and is left alone. */
 .life {
   --life-page: #0d0d0d; --life-panel: #1a1a19; --life-line: rgba(255, 255, 255, 0.1); --life-ink: #ffffff;
   --life-ink2: #c3c2b7; --life-dim: #898781; --life-grid: #2c2c2a; --life-axis: #383835;

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { Component } from "../api";
-import type { Track } from "../views/life/types";
+import type { Track } from "../stations/types";
 import { CampaignmapBody } from "./campaignmap";
 
 const tracks: Track[] = [

@@ -6,7 +6,8 @@ import {
 } from "./palette";
 
 /*
- * The life map: one lane per campaign, its stations along tracks. What each mark means:
+ * The station map, which the Life screen and the campaignmap component share: one lane per campaign,
+ * its stations along tracks. What each mark means:
  *   passed  = filled green circle          current  = blue ring + dot (bold label)
  *   ahead   = grey-stroked disc            proposed = dashed circle (muted label)
  *   decision= diamond                      ref      = dashed diamond (interchange)
