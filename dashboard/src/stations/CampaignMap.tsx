@@ -6,7 +6,8 @@ import {
 } from "./palette";
 
 /*
- * The life map: one lane per campaign, its stations along tracks. What each mark means:
+ * The station map, which the Life screen and the roadmap component share: one lane per campaign,
+ * its stations along tracks. What each mark means:
  *   passed  = filled green circle          current  = blue ring + dot (bold label)
  *   ahead   = grey-stroked disc            proposed = dashed circle (muted label)
  *   decision= diamond                      ref      = dashed diamond (interchange)
@@ -100,7 +101,7 @@ function StationGlyph({ x, y, s, selected, onClick }: { x: number; y: number; s:
     );
   }
   return (
-    <g onClick={onClick} style={onClick ? { cursor: "pointer" } : undefined}>
+    <g aria-current={selected || undefined} onClick={onClick} style={onClick ? { cursor: "pointer" } : undefined}>
       {onClick && <circle cx={x} cy={y} r={22} fill="transparent" />}
       {parts}
     </g>
@@ -176,7 +177,7 @@ function laneBlock(
       const cols = s.state === "passed" ? GOOD : s.state === "current" ? CURRENT : MUTED;
       const small = s.state === "passed" && s.date ? fmt(s.date) : s.note || "";
       const cap = t.caption ? t.caption + " · " : "";
-      out.push(<circle key={`m${mi}-${s.id}`} cx={xm} cy={ym} r={7} fill={colf} stroke={cols} strokeWidth={2} onClick={ix.onSelect ? () => ix.onSelect!(c.id, s.id) : undefined} style={ix.onSelect ? { cursor: "pointer" } : undefined} />);
+      out.push(<circle key={`m${mi}-${s.id}`} aria-current={isSel(s.id) || undefined} cx={xm} cy={ym} r={7} fill={colf} stroke={cols} strokeWidth={2} onClick={ix.onSelect ? () => ix.onSelect!(c.id, s.id) : undefined} style={ix.onSelect ? { cursor: "pointer" } : undefined} />);
       out.push(
         <text key={`mt${mi}-${s.id}`} x={xm + 12} y={ym + 4} fontSize={12.5} fill={INK2}>
           {cap}

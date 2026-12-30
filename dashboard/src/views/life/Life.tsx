@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePolled } from "../../polled";
-import { CampaignMap } from "./CampaignMap";
+import { CampaignMap } from "../../stations/CampaignMap";
 import { Drawer } from "./Drawer";
 import { BurningPanel, FocusPanel, HorizonBar, Legend, NextPanel, PulseRow, PulseTile } from "./Panels";
 import { campaignsOn, selectionFor } from "./lookup";

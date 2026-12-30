@@ -5,7 +5,8 @@ one sentence that says what it draws (DESCRIPTION), the configuration it takes (
 sentence), the columns it reads off its source (NEEDS and TAKES: the ones it must have and the ones it may;
 NEEDS is None for a type that takes any columns, and both are missing on a type that has no source), what a
 focus can point at inside it (FOCUS), the check of a configuration (validate) and what the screen draws
-for what the source holds (draw). The dashboard has a file of the same name for each,
+for what the source holds (draw). A type whose focus points at more than its source's rows says what is there
+(inside: each name of FOCUS with the values it can have now). The dashboard has a file of the same name for each,
 dashboard/src/components/<type>.tsx, which only draws; a test fails when the two lists differ.
 Adding a type is a code change; adding a component of an existing type is a row."""
 from importlib import import_module
@@ -13,7 +14,7 @@ from importlib import import_module
 from core import source as sources
 from core.models import Tracker
 
-NAMES = ("number", "line", "bars", "levels", "list", "table", "text")
+NAMES = ("number", "line", "bars", "levels", "list", "table", "text", "roadmap")
 
 # A page is four columns wide; a narrow screen gives every component the whole width.
 WIDEST = 4
@@ -79,13 +80,18 @@ def validate(type_name: str, config, source, known) -> tuple[dict, dict]:
 
 
 def validate_focus(component, params: dict) -> dict:
-    """What a focus points at inside a component, checked: a name the type does not know, or a row that the
-    component does not show now, would mark nothing."""
+    """What a focus points at inside a component, checked: a name the type does not know, or a row or a part
+    that the component does not show now, would mark nothing."""
     type_module = get(component.type)
     unknown = set(params) - set(type_module.FOCUS)
     if unknown:
         raise ValueError(f"inside a {component.type} component a focus takes {', '.join(type_module.FOCUS) or 'nothing'}, not {', '.join(sorted(unknown))}")
-    if params:
+    if params and hasattr(type_module, "inside"):
+        there = type_module.inside(component.config, _read(component.source))
+        for name, value in params.items():
+            if value not in there[name]:
+                raise ValueError(f"{value!r} is not a {name} that this component shows now; there is: {', '.join(there[name]) or 'none'}")
+    elif params:
         rows = sources.read(component.source)["rows"]
         for name, value in params.items():
             if value not in [row["id" if name == "observation" else "tracker"] for row in rows]:

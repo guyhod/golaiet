@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { BodyProps } from "./Frame";
 import { BarsBody } from "./bars";
+import { RoadmapBody } from "./roadmap";
 import { LevelsBody } from "./levels";
 import { LineBody } from "./line";
 import { ListBody } from "./list";
@@ -13,4 +14,5 @@ import { TextBody } from "./text";
  *  side fail when the lists differ. */
 export const TYPES: Record<string, ComponentType<BodyProps>> = {
   number: NumberBody, line: LineBody, bars: BarsBody, levels: LevelsBody, list: ListBody, table: TableBody, text: TextBody,
+  roadmap: RoadmapBody,
 };

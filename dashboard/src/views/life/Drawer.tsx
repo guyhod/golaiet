@@ -3,8 +3,9 @@ import type { TrackerDetail } from "../../api";
 import { usePolled } from "../../polled";
 import { Dots } from "./Panels";
 import { dayOf, findStation, historyOf, laneOf } from "./lookup";
-import { fmt } from "./palette";
-import type { Board, Campaign, Pulse, Selection, Station, StationState } from "./types";
+import { fmt } from "../../stations/palette";
+import type { Campaign, Station, StationState } from "../../stations/types";
+import type { Board, Pulse, Selection } from "./types";
 
 // What opens on a click: the thing itself, then its History, the facts filed on its tracker in Guy's
 // words, newest first. A station's history is the facts that name it or were cited when it changed.
