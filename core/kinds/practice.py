@@ -18,7 +18,7 @@ from django.conf import settings
 
 from core.kinds import iso_day, short_day, validate
 
-VIEW = "campaign_map"
+VIEW = "roadmap"
 VIEW_PARAMS = ()
 LEVELS = ()
 COLORS = ("green", "red")

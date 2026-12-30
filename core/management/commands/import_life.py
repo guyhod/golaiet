@@ -5,7 +5,7 @@
 
 The file is the vault's data file: one JSON block of practices, campaigns,
 watches, next actions and a log. Each practice becomes a tracker with one
-observation per event day; each campaign becomes a tracker whose first
+observation per event day; each campaign becomes a roadmap, a tracker whose first
 assessment is the lane as the file has it, with the lane's log rows as its
 observations. Tasks that belong to no lane (the file's watches, and closures
 its log filed under a name that is not a lane) go to one lane that is not
@@ -38,13 +38,13 @@ from django.db import transaction
 
 from chat.models import Conversation
 from core import life
-from core.kinds import LIFE, campaign, iso_day, practice
+from core.kinds import LIFE, iso_day, practice, roadmap
 from core.models import Assessment, Observation, Tracker
 
 TASKS = "tasks"
 NO_BRIEF = "(no brief yet: ask Guy what counts here and how it is dated before filing anything)"
 NO_TEXT = "(imported: an event day with no text in the log)"
-CAMPAIGN_IDENTITY = ("id", "title", "short", "tracks", "hidden")
+ROADMAP_IDENTITY = ("id", "title", "short", "tracks", "hidden")
 EXTRAS_FIELDS = ("practices", "lanes", "default_lane_brief", "conventions")
 LANE_EXTRAS = ("brief", "file")
 # The lists --check compares whole: a cut list can hide a missing item behind the cut.
@@ -88,11 +88,11 @@ def rows_of(data: dict, extras: dict, events_until: datetime.date | None = None)
     """What the import would write, and what it leaves out and why. Pure: the
     command writes what this returns, and --dry-run prints it."""
     practices = {item["id"]: item for item in data["practices"]}
-    campaigns = {item["id"]: item for item in data["campaigns"]}
+    roadmaps = {item["id"]: item for item in data["campaigns"]}
     lane_by_name = {name: item["id"] for item in data["campaigns"] for name in (item["title"], item.get("short", item["title"]))}
     lanes_of_station = defaultdict(list)
     for item in data["campaigns"]:
-        for station in campaign.stations_of(item):
+        for station in roadmap.stations_of(item):
             lanes_of_station[station["id"]].append(item["id"])
 
     left_out = []
@@ -115,10 +115,10 @@ def rows_of(data: dict, extras: dict, events_until: datetime.date | None = None)
                 left_out.append(f"{row['at']} {station_id}: a log row about the practice itself, not an event")
             continue
         prefix, _, bare = station_id.rpartition(".")
-        lane = lane_by_name.get(row.get("campaign")) or (prefix if prefix in campaigns else None)
+        lane = lane_by_name.get(row.get("campaign")) or (prefix if prefix in roadmaps else None)
         if lane is None and len(lanes_of_station[bare]) == 1:
             lane = lanes_of_station[bare][0]
-        if lane is None and bare in campaigns:
+        if lane is None and bare in roadmaps:
             lane = bare
         if lane is None:
             lane = TASKS
@@ -126,7 +126,7 @@ def rows_of(data: dict, extras: dict, events_until: datetime.date | None = None)
                 loose_tasks[bare] = {"id": bare, "label": text, "state": "passed", "date": row["at"]}
             station = bare or None
         else:
-            station = bare if bare in {known["id"] for known in campaign.stations_of(campaigns[lane])} else None
+            station = bare if bare in {known["id"] for known in roadmap.stations_of(roadmaps[lane])} else None
         history[lane].append((row["at"], text, station))
 
     trackers = []
@@ -162,7 +162,7 @@ def rows_of(data: dict, extras: dict, events_until: datetime.date | None = None)
             raise CommandError(f"two next actions for {lane!r}: a lane holds one")
         actions[lane] = {"text": action["text"], "hot": bool(action.get("hot"))}
 
-    station_labels = {station["label"] for item in data["campaigns"] for station in campaign.stations_of(item)}
+    station_labels = {station["label"] for item in data["campaigns"] for station in roadmap.stations_of(item)}
     for watch in data.get("watches", []):
         if watch["label"] in station_labels:
             left_out.append(f"watch {watch['id']}: it repeats a station that is already on a lane")
@@ -176,20 +176,20 @@ def rows_of(data: dict, extras: dict, events_until: datetime.date | None = None)
              "tracks": [{"stations": list(loose_tasks.values())}] if loose_tasks else []}
 
     for rank, item in enumerate(list(data["campaigns"]) + [tasks]):
-        homeless = set(item) - set(campaign.LANE_FIELDS) - set(CAMPAIGN_IDENTITY) - set(campaign.SUBJECT_SCHEMA)
+        homeless = set(item) - set(roadmap.LANE_FIELDS) - set(ROADMAP_IDENTITY) - set(roadmap.SUBJECT_SCHEMA)
         if homeless:
-            raise CommandError(f"campaign {item['id']!r} has fields the board has no place for: {', '.join(sorted(homeless))}")
+            raise CommandError(f"roadmap {item['id']!r} has fields the board has no place for: {', '.join(sorted(homeless))}")
         extra = extras.get("lanes", {}).get(item["id"], {})
         subject = _filled({"short": item.get("short"), "layout": item.get("layout"), "path": item.get("path"),
                            "file": extra.get("file")})
         subject["rank"] = rank
-        state = _filled({field: item[field] for field in campaign.LANE_FIELDS if field in item})
+        state = _filled({field: item[field] for field in roadmap.LANE_FIELDS if field in item})
         state["tracks"] = [_filled({**track, "stations": [_filled(station) for station in track.get("stations", [])]})
                            for track in item["tracks"]]
         if item["id"] in actions:
             state["next"] = actions[item["id"]]
         trackers.append({
-            "slug": item["id"], "title": item["title"], "kind": "campaign", "subject": subject,
+            "slug": item["id"], "title": item["title"], "kind": "roadmap", "subject": subject,
             "brief": extra.get("brief") or extras.get("default_lane_brief") or NO_BRIEF,
             "status": "paused" if item.get("hidden") else "active", "state": state,
             "observations": [(day, text, {"station": station} if station else {}) for day, text, station in history[item["id"]]]})
@@ -212,7 +212,7 @@ def recorded() -> list[str]:
 def write(trackers: list[dict]) -> None:
     zone = ZoneInfo(settings.TIME_ZONE)
     for row in trackers:
-        kind = practice if row["kind"] == "practice" else campaign
+        kind = practice if row["kind"] == "practice" else roadmap
         tracker = Tracker.objects.create(slug=row["slug"], title=row["title"], kind=row["kind"], view=kind.VIEW,
                                          subject=kind.validate_subject(row["subject"]), brief=row["brief"],
                                          status=row["status"])
@@ -220,10 +220,10 @@ def write(trackers: list[dict]) -> None:
             tracker=tracker, summary=text, payload=kind.validate_payload(payload),
             observed_at=datetime.datetime.combine(iso_day(day, "day"), datetime.time(), tzinfo=zone))
             for day, text, payload in row["observations"]]
-        if row["kind"] == "campaign":
+        if row["kind"] == "roadmap":
             # `changed` stays empty: the import touched no station, and a full list would
             # put every fact of the lane into every station's history.
-            state = {**campaign.apply(None, row["state"]), "changed": []}
+            state = {**roadmap.apply(None, row["state"]), "changed": []}
             assessment = Assessment.objects.create(tracker=tracker, state=state, reason="Imported from the vault's board.")
             assessment.evidence.set(filed)
 
@@ -238,11 +238,20 @@ def _loose(value):
     return value
 
 
+def _in_our_words(value):
+    """The vault calls a roadmap a campaign, as this repo did when the board came from there: the same item, one key
+    of another name, at any depth."""
+    if isinstance(value, dict):
+        return {"roadmap" if field == "campaign" else field: _in_our_words(inner) for field, inner in value.items()}
+    return [_in_our_words(inner) for inner in value] if isinstance(value, list) else value
+
+
 def compare(old: dict, new: dict) -> list[tuple[str, str, bool]]:
     """(key, verdict, acceptable) for every part of the board. Both boards
     are given with their lists whole. The overdue checks this repo derives at
     read are taken out first, and what is left must be equal, apart from the
     three differences the plan names."""
+    old = _in_our_words(old)
     overdue = [item for item in new["burning"] if item["why"] == life.OVERDUE]
     new = {**new, "burning": [item for item in new["burning"] if item not in overdue]}
     verdicts = []
@@ -292,7 +301,7 @@ class Command(BaseCommand):
         until = iso_day(options["events_until"], "--events-until") if options["events_until"] else None
         trackers, left_out = rows_of(data, extras, until)
         for row in trackers:
-            stations = f", {len(campaign.stations_of(row['state']))} stations" if row["kind"] == "campaign" else ""
+            stations = f", {len(roadmap.stations_of(row['state']))} stations" if row["kind"] == "roadmap" else ""
             brief = "" if row["brief"] != NO_BRIEF else ", NO BRIEF"
             self.stdout.write(f"{row['kind']:8s} {row['slug']:20s} {row['status']:7s} {len(row['observations']):3d} observations{stations}{brief}")
         for reason in left_out:

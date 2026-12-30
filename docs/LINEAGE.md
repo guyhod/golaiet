@@ -74,10 +74,10 @@ Full path: `/Users/guyhod/Kruv/Obsidian/Life/Golaiet/`.
 **Take**
 | Piece | Path | Becomes |
 |---|---|---|
-| The schema: practices (green streak / red gap), campaigns → tracks → stations, watches, next, append-only log with evidence | `progress.md` | `kinds/campaign`, `kinds/practice` payload schemas |
+| The schema: practices (green streak / red gap), campaigns → tracks → stations, watches, next, append-only log with evidence | `progress.md` | `kinds/roadmap`, `kinds/practice` payload schemas |
 | Derivation engine: counters from `since` + events, red/green rules, atomic writes, validation exit codes | `Claude/render_dashboard.py` `derive()` | `kinds/practice`, computed at read |
-| Metro map, drawer with History and Mentions, horizon bar, pulse row | `Claude/dashboard-react/src/components/*`, `lib/types.ts`, `lib/lookup.ts` | `dashboard/views/life` (view `campaign_map`) and its drawer, History only |
-| Agent guardrails: entry gate, `wc -c` before read, mark-don't-edit the Inbox, backup + JSON check, skip windows | `WIP/ריצות מקומיות.md`, `/Users/guyhod/Kruv/Obsidian/Life/CLAUDE.md` | the evidence rule of `kinds/campaign` and the byte check in `add_note` |
+| Metro map, drawer with History and Mentions, horizon bar, pulse row | `Claude/dashboard-react/src/components/*`, `lib/types.ts`, `lib/lookup.ts` | `dashboard/views/life` (view `roadmap`) and its drawer, History only |
+| Agent guardrails: entry gate, `wc -c` before read, mark-don't-edit the Inbox, backup + JSON check, skip windows | `WIP/ריצות מקומיות.md`, `/Users/guyhod/Kruv/Obsidian/Life/CLAUDE.md` | the evidence rule of `kinds/roadmap` and the byte check in `add_note` |
 | Three-file memory pattern: `index`, `state`, `log` | `Claude/{index,state,log}.md` | open decision on agent memory |
 | Design rationale: "a map, not a tree", gated stages, lessons from the dead `progress.guyhod.com` | `WIP/דשבורד — תוכנית.md` | VISION §5 |
 

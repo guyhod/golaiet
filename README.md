@@ -12,7 +12,7 @@ record with a peace score and open on a globe. Stock trackers (`stock`,
 ported from the investment engine) tick every 15 minutes in market hours,
 alert once when the price reaches the line, and open on a price chart. Every
 push runs unit, smoke and end-to-end checks. Phase 4, life, is built and not
-yet cut over (2026-11-11): practices and campaigns are recorded from the
+yet cut over (2026-11-11): practices and roadmaps are recorded from the
 Telegram conversation and drawn on the Life screen (the main screen, also at `/life`); the
 steps and where each stands are in
 [docs/LIFE_MIGRATION.md](docs/LIFE_MIGRATION.md). How to run:

@@ -24,7 +24,7 @@ class Tracker(models.Model):
     - `kind`: how it is tracked. A module under core/kinds that owns the subject
       and payload schemas, the ordered levels, the prompts that collect and judge,
       the alert rule and the default jobs (`topic`, `country_risk`, `stock`, and
-      the two kinds of Guy's own life, `practice` and `campaign`, and `journal`,
+      the two kinds of Guy's own life, `practice` and `roadmap`, and `journal`,
       whose entries have the fields that the subject names).
     - `brief`: the standing instructions in plain text, rendered into every prompt
       for this tracker. The thesis lives here, where Guy can read and edit it.

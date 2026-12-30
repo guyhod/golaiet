@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import type { Campaign, Station, Track } from "./types";
+import type { Roadmap, Station, Track } from "./types";
 import {
   AXIS, BORDER, CRIT, CURRENT, GOOD, GRID, INK, INK2, LANE_H, MAP_W, MUTED, PAGE, PANEL, TRACK_H, WARN,
   fmt, wrap,
 } from "./palette";
 
 /*
- * The station map, which the Life screen and the roadmap component share: one lane per campaign,
+ * The station map, which the Life screen and the roadmap component share: one lane per roadmap,
  * its stations along tracks. What each mark means:
  *   passed  = filled green circle          current  = blue ring + dot (bold label)
  *   ahead   = grey-stroked disc            proposed = dashed circle (muted label)
@@ -109,13 +109,13 @@ function StationGlyph({ x, y, s, selected, onClick }: { x: number; y: number; s:
 }
 
 type Interact = {
-  onSelect?: (campaign: string, station?: string) => void;
-  selected?: { campaign: string; station?: string } | null;
+  onSelect?: (roadmap: string, station?: string) => void;
+  selected?: { roadmap: string; station?: string } | null;
   dim?: Set<string> | null;
 };
 
 function laneBlock(
-  c: Campaign,
+  c: Roadmap,
   x: number,
   yTop: number,
   width: number,
@@ -125,7 +125,7 @@ function laneBlock(
   ix: Interact,
 ): { el: ReactNode; h: number } {
   const out: ReactNode[] = [];
-  const isSel = (sid?: string) => !!ix.selected && ix.selected.campaign === c.id && (sid ? ix.selected.station === sid : !ix.selected.station);
+  const isSel = (sid?: string) => !!ix.selected && ix.selected.roadmap === c.id && (sid ? ix.selected.station === sid : !ix.selected.station);
   const tracks: Track[] = c.tracks;
   const caps = tracks.map((t) => t.caption || "");
   const hasCaps = caps.some(Boolean);
@@ -244,7 +244,7 @@ function laneBlock(
   return { el: <g key={`lane-${c.id}`} opacity={dimmed ? 0.22 : 1} style={{ transition: "opacity .25s" }}>{out}</g>, h };
 }
 
-export function buildMap(lanes: Campaign[], ix: Interact = {}): { el: ReactNode; height: number } {
+export function buildMap(lanes: Roadmap[], ix: Interact = {}): { el: ReactNode; height: number } {
   const parts: ReactNode[] = [];
   const nodes: Nodes = new Map();
   let y = 6;
@@ -281,7 +281,7 @@ export function buildMap(lanes: Campaign[], ix: Interact = {}): { el: ReactNode;
   y += 10;
   const colW = 600, gap = 30;
   // distribute cards into two columns by height balance
-  const cols: Campaign[][] = [[], []];
+  const cols: Roadmap[][] = [[], []];
   const heights = [0, 0];
   for (const c of cards) {
     const nfull = Math.max(1, c.tracks.filter((t) => !t.mini).length);
@@ -306,7 +306,7 @@ export function buildMap(lanes: Campaign[], ix: Interact = {}): { el: ReactNode;
   return { el: <>{parts}</>, height: yMax };
 }
 
-export function CampaignMap({ lanes, maxHeight, onSelect, selected, dim }: { lanes: Campaign[]; maxHeight?: number } & Interact) {
+export function StationMap({ lanes, maxHeight, onSelect, selected, dim }: { lanes: Roadmap[]; maxHeight?: number } & Interact) {
   const { el, height } = buildMap(lanes, { onSelect, selected, dim });
   const scale = maxHeight ? Math.min(1, maxHeight / height) : 1;
   return (

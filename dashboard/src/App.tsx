@@ -15,7 +15,7 @@ import { viewFor } from "./views";
 /** The bar has the fixed screens first (the admin's life, which is the main screen and the one the app opens on,
  *  the globe, the stocks, the news room and the list of tiles) and after them the pages that were added in a
  *  conversation, which are rows: each is drawn from its components. A country tracker opens on the globe and a
- *  practice or a campaign on the Life screen, their kinds' views; any other tracker opens in its own view as a
+ *  practice or a roadmap on the Life screen, their kinds' views; any other tracker opens in its own view as a
  *  module over the screen. A focus event from a conversation opens either, or moves to a screen, or to a page and
  *  to one component on it, and so does a click. A focus on nothing closes what is open and returns to the main
  *  screen. /life is the same app: a screen on a wall opens it by that address. */
@@ -25,7 +25,7 @@ type Shown = { screen: Screen } | { page: string };
 const SCREENS: [Screen, string][] = [["life", "Life"], ["globe", "Globe"], ["stocks", "Stocks"], ["news", "News"], ["list", "List"]];
 // The pages fill as a conversation adds to them, so they are read more often than the other screens.
 const PAGES_REFRESH_MS = 15_000;
-const LIFE_VIEW = "campaign_map";
+const LIFE_VIEW = "roadmap";
 const NO_FOCUS_VIEW = "overview";
 const isScreen = (view: string): view is Screen => SCREENS.some(([choice]) => choice === view);
 const MAIN_SCREEN: Screen = "life";

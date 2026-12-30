@@ -15,9 +15,9 @@ from importlib import import_module
 
 from scheduler import crontab
 
-NAMES = ("topic", "country_risk", "stock", "practice", "campaign", "journal")
+NAMES = ("topic", "country_risk", "stock", "practice", "roadmap", "journal")
 # The two kinds of Guy's own life; they share a screen and have no schedule.
-LIFE = ("practice", "campaign")
+LIFE = ("practice", "roadmap")
 # What only the admin's own sessions may know of (agent.tools._trackers).
 PRIVATE = (*LIFE, "journal")
 # The kinds where an observation can take an older one back (core.models.Observations.counted).

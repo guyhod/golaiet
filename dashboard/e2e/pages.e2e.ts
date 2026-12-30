@@ -105,7 +105,7 @@ test("the last change to the dashboard is taken back in chat, and the screen fol
   expect(await names()).toEqual(before);
 });
 
-test("a campaign's stations are drawn on a page, whole on a wall and scrolled inside the component on a phone", async ({ page }, testInfo) => {
+test("a roadmap's stations are drawn on a page, whole on a wall and scrolled inside the component on a phone", async ({ page }, testInfo) => {
   await page.setViewportSize(WALL);
   await page.goto("/");
   expect(await say("Voyage Island")).toBe("Island is a lane.");

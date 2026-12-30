@@ -1,4 +1,4 @@
-// What the station map draws: a campaign's tracks and the stations along them, as the API gives them.
+// What the station map draws: a roadmap's tracks and the stations along them, as the API gives them.
 
 export type StationState = "passed" | "current" | "ahead" | "proposed" | "decision" | "ref";
 
@@ -20,7 +20,7 @@ export interface Station {
   requires?: string[];
   join?: "or" | "and";
   join_next?: "or" | "and";
-  ref?: string; // "campaignId.stationId"
+  ref?: string; // "roadmapId.stationId"
 }
 
 export interface Track {
@@ -29,7 +29,7 @@ export interface Track {
   stations?: Station[];
 }
 
-export interface Campaign {
+export interface Roadmap {
   id: string;
   title: string;
   short: string;

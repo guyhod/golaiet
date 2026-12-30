@@ -10,7 +10,7 @@ decisions in [DECISIONS.md](DECISIONS.md) are made.
 | 1 | The screen | Dashboard with a generic view; focus pushed from a conversation |
 | 2 | War risk | First real tracker kind: `country_risk` with the globe; `topic` kind for antisemitism and VRAM |
 | 3 | Stocks | `stock` kind with price monitor, thresholds, alerts |
-| 4 | Life | `campaign` and `practice` kinds; the conversation becomes the collector; the Desktop runs retire |
+| 4 | Life | `roadmap` (a lane of stations; named `campaign` until 2026-12-30) and `practice` kinds; the conversation becomes the collector; the Desktop runs retire |
 | 5 | Digest and memory | Weekly digest, cost view, agent memory if still wanted |
 
 ## Phase 0: the loop
@@ -137,9 +137,9 @@ request, so the list is now sent in batches.
 The plan, step by step, is [LIFE_MIGRATION.md](LIFE_MIGRATION.md); its six
 calls were decided on 2026-11-11 (DECISIONS D13 to D18).
 
-Build: `kinds/practice` (events as observations) and `kinds/campaign` (the
+Build: `kinds/practice` (events as observations) and `kinds/roadmap` (the
 lane as the latest assessment), `/api/life` and the Life screen
-(`campaign_map`) with the drawer's History, the life rules of the reply
+(view `roadmap`) with the drawer's History, the life rules of the reply
 flow, one vault tool, the Friday brief. Import the current `progress.md` as
 the first state.
 

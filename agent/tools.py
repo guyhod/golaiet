@@ -200,7 +200,7 @@ def _next_fire(schedule: str) -> str:
 
 def list_trackers(kind: str | None = None) -> list[dict]:
     """List the trackers, one short row each: slug, title, kind, status and the level of the latest
-    judgment. kind: only that kind (topic, country_risk, stock, practice, campaign, journal). Use get_tracker
+    judgment. kind: only that kind (topic, country_risk, stock, practice, roadmap, journal). Use get_tracker
     for one tracker's brief, state and observations."""
     # One short row: with every tracker's whole latest state the listing outgrew what the CLI
     # accepts as a tool result (25,000 tokens) once the country records were in.
@@ -229,7 +229,7 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     """Start tracking something new. slug: short, lowercase, hyphens (e.g. vram-supply, isr).
     kind: topic (a web-researched subject; also any number to follow over time, such as a rate or a price), country_risk (one country's war risk and peace score),
     stock (a listed company against a buy price), practice (a habit of Guy's, counted from his reports),
-    campaign (a lane of stations on his life map) or journal (anything else that is told and not looked up, each
+    roadmap (a lane of stations on his life map) or journal (anything else that is told and not looked up, each
     entry with fields that you define: numbers, words, yes or no). subject: the kind's fields (topic: {"query": ..., "regions": [...]},
     with "reading": the number to read on every run, in words, and "unit": its unit, when a number is to be followed;
     country_risk: {"iso3": "ISR"}, with "desk": ["security", "political_stability"] for a daily news desk on those
@@ -237,7 +237,7 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     wants to avoid (a streak that an event breaks; a long streak is good) or "red" for something he wants to happen
     (a gap that an event closes; a long gap is what the alert is for), "started": "YYYY-MM-DD", "alert_after": days,
     red only};
-    campaign: {"short": a short name for the map}, all optional; journal: {"fields": [{"name": "hours", "type":
+    roadmap: {"short": a short name for the map}, all optional; journal: {"fields": [{"name": "hours", "type":
     "number", "label": the word on the screen in his language, "unit": "h", "min": 0, "max": 24}, {"name": "kind",
     "type": "text", "options": the words it may be, when it is one of a few}, {"name": "alone", "type": "bool"}]},
     where only name and type are needed and "required": true is for a field no entry makes sense without).
@@ -246,8 +246,8 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     cadence: hourly, daily, weekly, or, when he names an hour or a day, a crontab in his time zone, 'minute hour
     day-of-month month day-of-week' with the days by name ('0 18 * * wed', '30 9 * * sun,tue'), once an hour at most;
     a topic is judged on Mondays whatever its cadence (stock news: daily; prices tick on their own every 15 minutes). A practice,
-    a campaign and a journal have no schedule and ignore it.
-    Creates the tracker and its jobs; returns when the first run is. For a practice or a campaign the result
+    a roadmap and a journal have no schedule and ignore it.
+    Creates the tracker and its jobs; returns when the first run is. For a practice or a roadmap the result
     carries on_board: false means it is recorded and not drawn (the pulse row and the map are full, or a lane
     has no stations yet); say so in the reply."""
     if Tracker.objects.filter(slug=slug).exists():
@@ -267,9 +267,9 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
 def update_tracker(slug: str, brief: str | None = None, cadence: str | None = None, status: str | None = None,
                    subject: dict | None = None, title: str | None = None) -> dict:
     """Change an existing tracker: a new brief (replaces the old one in full), a new cadence
-    (hourly, daily, weekly or a crontab, as in create_tracker; a practice, a campaign and a journal have none), its status (active; paused: off the board,
+    (hourly, daily, weekly or a crontab, as in create_tracker; a practice, a roadmap and a journal have none), its status (active; paused: off the board,
     still recorded; archived), a new subject (the kind's fields in full, e.g. a stock's new good_below, a
-    country's desk lenses; for a practice or a campaign only the fields that change, null to remove one; a
+    country's desk lenses; for a practice or a roadmap only the fields that change, null to remove one; a
     journal's whole list of fields, where one that entries already hold keeps its name, type and unit), or a
     new title (a practice is renamed when its definition changes). Omitted fields are untouched. With a new
     subject or cadence the result carries jobs: when each runs next."""
@@ -315,8 +315,8 @@ def update_tracker(slug: str, brief: str | None = None, cadence: str | None = No
 def record_observation(slug: str, observed_at: str, source_url: str, summary: str, payload: dict | None = None) -> dict:
     """File one fact for a tracker. observed_at: ISO date or datetime the fact was published or happened.
     source_url: where it comes from (required for web findings; empty for what Guy reports himself).
-    summary: one or two sentences in your words with the figure if there is one; on a practice, a campaign or
-    a journal, Guy's own words. payload: only the fields the tracker kind allows (campaign: {"station": id} when the fact
+    summary: one or two sentences in your words with the figure if there is one; on a practice, a roadmap or
+    a journal, Guy's own words. payload: only the fields the tracker kind allows (roadmap: {"station": id} when the fact
     is about one station; practice: {"retracts": id} to take back a wrong observation; journal: a value for each of its
     own fields that he told, and never one he did not. A journal's entry is not edited: {"replaces": id, and only the fields that
     change, null to empty one} puts another in its place, with observed_at the time the entry is for, and {"retracts": id} takes it back).
@@ -366,7 +366,7 @@ def search_observations(query: str, slug: str | None = None, since: str | None =
 def record_assessment(slug: str, state: dict, reason: str, evidence_ids: list[int] | None = None) -> dict:
     """Record your judgment of a tracker; judgments are kept, never edited. state: the kind's fields
     (topic: {"level": quiet|watch|elevated|critical, "score": 0-100 optional}; country_risk: the record the
-    research request describes; campaign: only what changes, e.g. {"stations": [{"id": "s2", "state": "passed",
+    research request describes; roadmap: only what changes, e.g. {"stations": [{"id": "s2", "state": "passed",
     "date": "YYYY-MM-DD"}]}. A station's state is passed (with the date it happened), current, ahead, proposed,
     decision or ref. A new station is {"id", "label", "track": the caption of its track, "after": the id it
     follows, optional}. Lane fields: check, target_by, note, burning with burning_why, focus with focus_why,
@@ -376,7 +376,7 @@ def record_assessment(slug: str, state: dict, reason: str, evidence_ids: list[in
     an observation of what Guy said, filed in this same turn). reason: two to four sentences
     citing dates and figures. evidence_ids: ids of this tracker's observations you relied on.
     A change of level raises an alert to Guy by the kind's rule; you need not raise one yourself. For a
-    campaign the result carries on_board: false means the lane is recorded and not drawn (the map is full,
+    roadmap the result carries on_board: false means the lane is recorded and not drawn (the map is full,
     or the lane is paused); say so in the reply."""
     tracker = _trackers().get(slug=slug)
     kind_module = kinds.get(tracker.kind)
@@ -450,7 +450,7 @@ def set_focus(slug: str | None = None, view_params: dict | None = None, note: st
     """Move the dashboard; every open one changes at once. Name the most exact thing the question is about, one of:
     slug: this tracker in its own view, and in view_params the thing inside it: {"observation": id} one finding of a
     topic, a stock or a country, {"lens": name} one lens of a country (security, antisemitism...), {"station": id}
-    one station of a campaign.
+    one station of a roadmap.
     component: this component of a page: the screen goes to its page, scrolls to it and marks it; enlarge true opens
     it large over the page. In view_params the thing inside it, as list_component_types says its type takes
     ({"station": id} one station of a roadmap component).
@@ -761,7 +761,7 @@ def restore_dashboard(version: int) -> dict:
 
 def add_note(slug: str, text: str) -> dict:
     """Append one line, dated the day his message was sent, to the lane's own file in Guy's vault. Only when he
-    asks for a note: what a tracker records is not copied there. slug: a campaign whose subject names its file
+    asks for a note: what a tracker records is not copied there. slug: a roadmap whose subject names its file
     (Guy sets it; you cannot). text: the note, his words."""
     tracker = _trackers().get(slug=slug)
     if not text.strip():

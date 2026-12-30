@@ -17,7 +17,7 @@ const tracks: Track[] = [
 
 function drawn(given: Track[], pointed = {}): string {
   const component: Component = {
-    slug: "map", title: "Map", type: "roadmap", width: 4, height: "auto", trackers: [{ slug: "boat", view: "campaign_map" }], empty: false,
+    slug: "map", title: "Map", type: "roadmap", width: 4, height: "auto", trackers: [{ slug: "boat", view: "roadmap" }], empty: false,
     error: null, written_at: null, missing: [], more: false, data: { lane: { id: "boat", title: "Boat", tracks: given, burning: false, focus: false } },
   };
   return renderToStaticMarkup(createElement(RoadmapBody, { component, open: () => vi.fn(), pointed }));
@@ -36,14 +36,14 @@ it("dashes the lines when one of the required stations is enough", () => {
   expect(dashed(drawn(either))).toBe(2);
 });
 
-it("marks the campaign that a focus points at", () => {
+it("marks the roadmap that a focus points at", () => {
   const mark = 'stroke-dasharray="3 3"';
   expect(drawn(tracks)).not.toContain(mark);
   expect(drawn(tracks, { tracker: "boat" })).toContain(mark);
   expect(drawn(tracks, { tracker: "boat" })).not.toContain("aria-current");
 });
 
-it("marks the one station that a focus points at, and not the campaign", () => {
+it("marks the one station that a focus points at, and not the roadmap", () => {
   const html = drawn(tracks, { station: "route" });
   expect(html.match(/aria-current="true"/g)).toHaveLength(1);
   expect(html.split('aria-current="true"')[1]).toMatch(/^[^>]*>.*?Pick a route/);

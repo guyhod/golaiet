@@ -110,12 +110,12 @@ def test_a_tracker_the_board_has_no_room_for_says_so(db):
         made = tools.create_tracker(f"habit-{number}", f"Habit {number}", "practice",
                                     {"color": "green", "started": "2031-03-01", "rank": number}, "Counts daily.")
     assert made["on_board"] is False and tools.get_tracker("habit-0")["on_board"] is True
-    assert tools.create_tracker("garden", "Garden", "campaign", {}, "Bed by bed.")["on_board"] is False, "no stations yet"
+    assert tools.create_tracker("garden", "Garden", "roadmap", {}, "Bed by bed.")["on_board"] is False, "no stations yet"
 
 
 def test_a_lane_the_map_has_no_room_for_says_so_when_its_stations_arrive(db):
     for number in range(10):
-        tools.create_tracker(f"lane-{number}", f"Lane {number}", "campaign", {"rank": number}, "Step by step.")
+        tools.create_tracker(f"lane-{number}", f"Lane {number}", "roadmap", {"rank": number}, "Step by step.")
         said = tools.record_observation(f"lane-{number}", "2031-03-08", "", "First step is the plan")
         drawn = tools.record_assessment(f"lane-{number}", {"stations": [{"id": "s1", "label": "Plan", "track": "Start"}]},
                                         "He named the first step.", [said["id"]])["on_board"]
@@ -127,7 +127,7 @@ def test_a_null_in_a_life_subject_is_a_field_left_out_and_the_board_still_answer
     made = tools.create_tracker("walk", "Walking", "practice", {"color": "red", "started": "2031-03-01", "rank": None,
                                                                 "note": None}, "Any walk.")
     assert made["subject"] == {"color": "red", "started": "2031-03-01"} and made["on_board"] is True
-    assert tools.create_tracker("garden", "Garden", "campaign", {"rank": None, "layout": None}, "Bed by bed.")["subject"] == {}
+    assert tools.create_tracker("garden", "Garden", "roadmap", {"rank": None, "layout": None}, "Bed by bed.")["subject"] == {}
     # A row stored before nulls were dropped still sorts.
     Tracker.objects.filter(slug="walk").update(subject={"color": "red", "started": "2031-03-01", "rank": None})
     board = client.get("/api/life")
@@ -136,13 +136,13 @@ def test_a_null_in_a_life_subject_is_a_field_left_out_and_the_board_still_answer
     assert client.get("/api/life").status_code == 200, "a rank that is not a number is a rank that is missing"
     for subject in (["rank"], "file"):
         with pytest.raises(ValueError, match="subject must be an object"):
-            tools.create_tracker("pond", "Pond", "campaign", subject, "Dig it.")
+            tools.create_tracker("pond", "Pond", "roadmap", subject, "Dig it.")
         with pytest.raises(ValueError, match="subject must be an object"):
             tools.update_tracker("garden", subject=subject)
 
 
 def test_a_lane_changes_only_on_a_fact_filed_in_the_same_turn(db, monkeypatch):
-    tools.create_tracker("garden", "Garden", "campaign", {}, "Bed by bed.")
+    tools.create_tracker("garden", "Garden", "roadmap", {}, "Bed by bed.")
     earlier = tools.record_observation("garden", "2031-03-01", "", "The beds want digging.")
     turn = JobRun.objects.create(job=Job.objects.create(name="reply", kind="reply", trigger="manual", schedule="", target="x"))
     monkeypatch.setenv("GOLAIET_JOB_RUN_ID", str(turn.pk))
@@ -154,7 +154,7 @@ def test_a_lane_changes_only_on_a_fact_filed_in_the_same_turn(db, monkeypatch):
 
 
 def test_a_proposal_cites_what_was_said_and_changes_nothing_else(db):
-    tools.create_tracker("garden", "Garden", "campaign", {"short": "Garden"}, "Bed by bed.")
+    tools.create_tracker("garden", "Garden", "roadmap", {"short": "Garden"}, "Bed by bed.")
     said = tools.record_observation("garden", "2031-03-08", "", "Maybe a pond one day.")
     first = tools.record_assessment("garden", {"stations": [{"id": "dig", "label": "Dig the beds", "track": "Beds"}]},
                                     "He listed the work.", [said["id"]])
@@ -169,7 +169,7 @@ def garden(db, settings, tmp_path):
     """A lane whose notes go to a file in a vault that is a temporary folder, never the real one."""
     settings.VAULT_DIR = str(tmp_path)
     (tmp_path / "Garden.md").write_text("# Garden\n\nFirst line, no newline at the end", encoding="utf-8")
-    Tracker.objects.create(slug="garden", title="Garden", kind="campaign", view="campaign_map", brief="Bed by bed.",
+    Tracker.objects.create(slug="garden", title="Garden", kind="roadmap", view="roadmap", brief="Bed by bed.",
                            subject={"file": "Garden.md", "short": "Beds", "rank": 2})
     return tmp_path / "Garden.md"
 
@@ -191,7 +191,7 @@ def test_the_note_is_dated_by_when_the_message_was_sent(garden, chat, monkeypatc
 
 def test_where_a_lanes_notes_go_is_not_the_agents_to_set(garden):
     with pytest.raises(ValueError, match="Guy's to set"):
-        tools.create_tracker("boat", "Boat", "campaign", {"file": "TODO.md"}, "The boat.")
+        tools.create_tracker("boat", "Boat", "roadmap", {"file": "TODO.md"}, "The boat.")
     for subject in ({"file": "TODO.md"}, {"file": None}):
         with pytest.raises(ValueError, match="Guy's to set"):
             tools.update_tracker("garden", subject=subject)
@@ -201,9 +201,9 @@ def test_where_a_lanes_notes_go_is_not_the_agents_to_set(garden):
 
 def test_a_note_is_refused_when_it_has_nowhere_safe_to_go(garden, settings, tmp_path):
     before = garden.read_bytes()
-    tools.create_tracker("boat", "Boat", "campaign", {}, "The boat.")
+    tools.create_tracker("boat", "Boat", "roadmap", {}, "The boat.")
     for slug, file in (("shed", "../outside.md"), ("pond", "Pond.md"), ("list", "list.txt")):
-        Tracker.objects.create(slug=slug, title=slug, kind="campaign", view="campaign_map", brief="-", subject={"file": file})
+        Tracker.objects.create(slug=slug, title=slug, kind="roadmap", view="roadmap", brief="-", subject={"file": file})
     (tmp_path.parent / "outside.md").write_text("not in the vault")
     (tmp_path / "list.txt").write_text("a list, not a note file")
     for slug, message in (("boat", "names no vault file"), ("shed", "inside the vault"), ("pond", "existing .md file"),
@@ -445,7 +445,7 @@ def test_a_replay_without_conventions_says_so_before_the_first_case(replayed, ca
 def test_a_replayed_message_that_asks_for_a_note_cannot_write_one(replayed, capsys, tmp_path):
     cases, script, _ = replayed
     (tmp_path / "garden.md").write_text("as it was")
-    Tracker.objects.create(slug="garden", title="Garden", kind="campaign", view="campaign_map", brief="Bed by bed.",
+    Tracker.objects.create(slug="garden", title="Garden", kind="roadmap", view="roadmap", brief="Bed by bed.",
                            subject={"file": "garden.md", "short": "Beds"})
     script["Stretched last night"] = [("note", "garden", "a line for the vault"), ("file", "stretch", "2031-03-07")]
     verdicts, _ = replay(cases, capsys, "--only", "c1")
@@ -471,7 +471,7 @@ def week(chat):
                                 session_made_with=made_with(reply.SYSTEM_PROMPT))
     tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01"}, "Ten minutes count.")
     tools.record_observation("stretch", "2031-03-12", "", "Stretched.")
-    tools.create_tracker("garden", "Garden", "campaign", {"short": "Garden"}, "Bed by bed.")
+    tools.create_tracker("garden", "Garden", "roadmap", {"short": "Garden"}, "Bed by bed.")
     said = tools.record_observation("garden", "2031-03-11", "", "The beds are dug; the fence by the 12th; maybe a pond.")
     tools.record_assessment("garden", {"stations": [
         {"id": "dig", "label": "Dig the beds", "track": "Beds", "state": "passed", "date": "2031-03-11"},

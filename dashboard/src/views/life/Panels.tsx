@@ -7,8 +7,8 @@ import type { Burning, Focus, HorizonDay, NextAction, Pulse, Selection, TrailIte
 type Select = (selection: Selection) => void;
 type Placed = { style?: CSSProperties };
 
-function placeOf(item: { campaign: string; station?: string }): Selection {
-  return item.station ? { kind: "station", campaign: item.campaign, station: item.station } : { kind: "lane", campaign: item.campaign };
+function placeOf(item: { roadmap: string; station?: string }): Selection {
+  return item.station ? { kind: "station", roadmap: item.roadmap, station: item.station } : { kind: "lane", roadmap: item.roadmap };
 }
 
 export function Dots({ dots }: { dots: Pulse["dots"] }) {
@@ -147,7 +147,7 @@ export function NextPanel({ next, trail, filterLabel, style, onClearFilter, onSo
             <span className="trail-date">{item.date}</span>
             <span className="row-text">
               <span className="trail-label">{item.label}</span>
-              <button className="link source" onClick={() => onSource(item.lane, item.station)}>{item.campaign}</button>
+              <button className="link source" onClick={() => onSource(item.lane, item.station)}>{item.roadmap}</button>
             </span>
           </li>
         ))}
