@@ -1,17 +1,17 @@
 import { expect, it } from "vitest";
 import type { Assessment, Observation } from "../../api";
-import { campaignsOn, dayOf, findStation, historyOf, laneOf, selectionFor } from "./lookup";
-import type { Campaign } from "../../stations/types";
+import { roadmapsOn, dayOf, findStation, historyOf, laneOf, selectionFor } from "./lookup";
+import type { Roadmap } from "../../stations/types";
 import type { Board } from "./types";
 
-const garden: Campaign = {
+const garden: Roadmap = {
   id: "garden", title: "Garden and orchard", short: "Garden", _wide: false, _meta: "1 / 3",
   tracks: [{ caption: "Beds", stations: [{ id: "dig", label: "Dig the beds", state: "passed", date: "2031-03-06" }, { id: "fence", label: "Mend the fence", state: "current" }] }],
 };
 const board: Board = {
   today: "2031-03-10", burning: [], burning_more: 0, focus: [], focus_more: 0, trail: [], next: [], quiet: ["Boat"], lanes: [garden],
   pulse: [{ id: "stretch", label: "Stretching", color: "red", n: 2, since: "2031-03-08", note: "", events: [], unit: "days since", sub: "", dots: [], state: "warn" }],
-  horizon: [{ date: "2031-03-12", label: "Mar 12", today: false, items: [{ label: "Garden", kind: "check", campaign: "garden" }] }],
+  horizon: [{ date: "2031-03-12", label: "Mar 12", today: false, items: [{ label: "Garden", kind: "check", roadmap: "garden" }] }],
 };
 
 function fact(id: number, day: string, payload: Record<string, unknown> = {}): Observation {
@@ -28,7 +28,7 @@ it("a station is found inside its lane", () => {
 
 it("a lane the map does not draw is read from its tracker", () => {
   const tracker = {
-    slug: "boat", title: "Boat repair", kind: "campaign", status: "paused" as const, view: "campaign_map", subject: { short: "Boat" },
+    slug: "boat", title: "Boat repair", kind: "roadmap", status: "paused" as const, view: "roadmap", subject: { short: "Boat" },
     observations: 0, latest_observation_at: null, level: "steady", level_rank: 0, brief: "", recent_assessments: [], recent_observations: [],
     latest_assessment: change(1, [], []),
   };
@@ -40,14 +40,14 @@ it("a lane the map does not draw is read from its tracker", () => {
 });
 
 it("a day of the horizon names the lanes due on it", () => {
-  expect([...campaignsOn(board, "2031-03-12")]).toEqual(["garden"]);
-  expect(campaignsOn(board, "2031-03-13").size).toBe(0);
+  expect([...roadmapsOn(board, "2031-03-12")]).toEqual(["garden"]);
+  expect(roadmapsOn(board, "2031-03-13").size).toBe(0);
 });
 
 it("a pushed focus opens a practice, a lane, or one station", () => {
   expect(selectionFor(board, "stretch", {})).toEqual({ kind: "practice", id: "stretch" });
-  expect(selectionFor(board, "garden", {})).toEqual({ kind: "lane", campaign: "garden" });
-  expect(selectionFor(board, "garden", { station: "fence" })).toEqual({ kind: "station", campaign: "garden", station: "fence" });
+  expect(selectionFor(board, "garden", {})).toEqual({ kind: "lane", roadmap: "garden" });
+  expect(selectionFor(board, "garden", { station: "fence" })).toEqual({ kind: "station", roadmap: "garden", station: "fence" });
 });
 
 it("a station's history is what names it and what was cited when it changed", () => {

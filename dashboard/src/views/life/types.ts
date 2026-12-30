@@ -1,5 +1,5 @@
 // What GET /api/life returns: the life board, built from the rows on every read.
-import type { Campaign } from "../../stations/types";
+import type { Roadmap } from "../../stations/types";
 
 export interface Pulse {
   id: string;
@@ -21,7 +21,7 @@ export interface Burning {
   why: string;
   path: string;
   rank: number;
-  campaign: string;
+  roadmap: string;
   station?: string;
 }
 
@@ -29,7 +29,7 @@ export interface Focus {
   title: string;
   why: string;
   rank: number;
-  campaign: string;
+  roadmap: string;
   station?: string;
 }
 
@@ -43,7 +43,7 @@ export interface NextAction {
 export interface HorizonItem {
   label: string;
   kind: "check" | "target";
-  campaign: string;
+  roadmap: string;
   station?: string;
 }
 
@@ -58,7 +58,7 @@ export interface TrailItem {
   at: string;
   date: string;
   label: string;
-  campaign: string; // the lane's short name
+  roadmap: string; // the lane's short name
   lane: string; // the lane's id
   station: string;
 }
@@ -73,12 +73,12 @@ export interface Board {
   horizon: HorizonDay[];
   trail: TrailItem[];
   next: NextAction[];
-  lanes: Campaign[];
+  lanes: Roadmap[];
   quiet: string[];
 }
 
 /** What is open in the drawer. */
 export type Selection =
-  | { kind: "station"; campaign: string; station: string }
-  | { kind: "lane"; campaign: string }
+  | { kind: "station"; roadmap: string; station: string }
+  | { kind: "lane"; roadmap: string }
   | { kind: "practice"; id: string };

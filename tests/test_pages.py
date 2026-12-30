@@ -378,14 +378,14 @@ def test_more_names_than_a_chart_has_colours_or_room_for_are_counted_and_not_dra
 @pytest.mark.django_db
 def test_a_life_tracker_can_stand_beside_the_others():
     """The admin's own trackers reach a page like any other; the days that were taken back do not count."""
-    walk = Tracker.objects.create(slug="walk", title="Walk", kind="practice", view="campaign_map", brief="b", subject={"color": "red", "started": "2026-10-01"})
+    walk = Tracker.objects.create(slug="walk", title="Walk", kind="practice", view="roadmap", brief="b", subject={"color": "red", "started": "2026-10-01"})
     first = Observation.objects.create(tracker=walk, observed_at=timezone.now(), summary="walked")
     Observation.objects.create(tracker=walk, observed_at=timezone.now(), summary="walked again")
     Observation.objects.create(tracker=walk, observed_at=timezone.now(), summary="wrong", payload={"retracts": first.pk})
     add("walks", "bars", {"query": {"from": "observations", "trackers": ["walk"], "group": {"by": ["tracker.slug"]},
                                     "columns": {"name": "tracker.title", "value": {"field": "summary", "take": "count"}}}})
     [drawn] = board()
-    assert drawn["data"]["series"][0]["latest"]["value"] == 1 and drawn["trackers"] == [{"slug": "walk", "view": "campaign_map"}]
+    assert drawn["data"]["series"][0]["latest"]["value"] == 1 and drawn["trackers"] == [{"slug": "walk", "view": "roadmap"}]
 
 
 @pytest.mark.django_db

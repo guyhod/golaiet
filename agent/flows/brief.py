@@ -38,7 +38,7 @@ from agent.session import talk
 from chat import mcp_agents, telegram
 from chat.models import Conversation, Message, MCPAgent
 from core import kinds, life
-from core.kinds import campaign, practice
+from core.kinds import practice, roadmap
 from core.models import Tracker
 from scheduler.models import JobRun
 
@@ -63,7 +63,7 @@ def week_of(day: datetime.date) -> str:
     board = life.board(day)
     since = day - datetime.timedelta(days=7)
     trackers = Tracker.objects.filter(kind__in=kinds.LIFE).exclude(status=Tracker.Status.ARCHIVED)
-    passed = [f"- {item['campaign']}: {item['label']} ({item['date']})" for item in board["trail"]
+    passed = [f"- {item['roadmap']}: {item['label']} ({item['date']})" for item in board["trail"]
               if datetime.date.fromisoformat(item["at"]) >= since]
     moved = []
     for tracker in trackers.filter(kind="practice"):
@@ -74,9 +74,9 @@ def week_of(day: datetime.date) -> str:
     if board["burning_more"]:
         overdue.append(f"- and {board['burning_more']} more burning items not listed here")
     proposals = []
-    for tracker in trackers.filter(kind="campaign"):
+    for tracker in trackers.filter(kind="roadmap"):
         latest = tracker.assessments.order_by("-at").first()
-        proposals += [f"- {tracker.title}: {station['label']}" for station in campaign.stations_of(latest.state if latest else {})
+        proposals += [f"- {tracker.title}: {station['label']}" for station in roadmap.stations_of(latest.state if latest else {})
                       if station["state"] == "proposed"]
     parts = (("Passed this week", passed), ("Practices that moved this week", moved),
              ("Check dates that have gone by", overdue), ("Proposals still open, to keep or to drop", proposals))

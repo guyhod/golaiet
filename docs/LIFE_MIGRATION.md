@@ -7,6 +7,10 @@ nothing else has to be read to build from it. The sentences those decisions
 change in ROADMAP, VISION and LINEAGE are changed (§9). Nothing is
 committed and nothing is built yet; building starts at Step 0.
 
+This is a record of that time and keeps its words: what it calls the kind
+`campaign` and the view `campaign_map` are both named `roadmap` since
+2026-12-30 (D52 in [DECISIONS.md](DECISIONS.md)).
+
 **Rule of this phase: nothing from the vault's content enters this repo.**
 No names, messages, counts or examples taken from it, in documents, tests or
 fixtures. The vault-side diagnosis, the evidence behind this plan and every

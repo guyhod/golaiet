@@ -10,7 +10,7 @@ from django.test import Client
 
 from agent import tools
 from core import life
-from core.kinds import campaign, practice
+from core.kinds import practice, roadmap
 from core.management.commands import import_life
 from core.models import Tracker
 from scheduler.models import Job, JobRun
@@ -90,7 +90,7 @@ def test_the_tool_says_when_each_colour_is_the_one_to_choose():
 
 
 def test_a_practice_has_no_jobs_and_is_not_judged(stretch):
-    assert stretch["jobs"] == [] and Tracker.objects.get(slug="stretch").view == "campaign_map"
+    assert stretch["jobs"] == [] and Tracker.objects.get(slug="stretch").view == "roadmap"
     with pytest.raises(ValueError, match="not judged"):
         tools.record_assessment("stretch", {"level": "good"}, "It went well.")
 
@@ -113,7 +113,7 @@ def test_an_event_filed_by_its_date_comes_back_as_that_day_with_the_gap_between_
 
 
 def test_an_assessment_comes_back_in_the_stacks_time_zone(db):
-    tools.create_tracker("garden", "Garden", "campaign", {"short": "Garden"}, "Bed by bed.")
+    tools.create_tracker("garden", "Garden", "roadmap", {"short": "Garden"}, "Bed by bed.")
     said = tools.record_observation("garden", "2031-03-11", "", "The beds are dug.")
     assert "day" not in said and "previous_day" not in said, "only a practice has event days"
     judged = tools.record_assessment("garden", {"stations": [{"id": "dig", "label": "Dig the beds", "track": "Beds", "state": "current"}]},
@@ -139,7 +139,7 @@ def test_two_reports_of_one_day_count_once_and_a_retraction_removes_both(stretch
     assert practice.event_days(Tracker.objects.get(slug="stretch").observations.all()) == days("2031-03-05")
 
 
-# ---------------- campaign: a small change in, the whole lane out ----------------
+# ---------------- roadmap: a small change in, the whole lane out ----------------
 
 LANE = {"check": "2031-03-20", "tracks": [{"caption": "Beds", "stations": [
     {"id": "dig", "label": "Dig the beds", "state": "passed", "date": "2031-03-06"},
@@ -148,16 +148,16 @@ LANE = {"check": "2031-03-20", "tracks": [{"caption": "Beds", "stations": [
 
 
 def lane():
-    return campaign.apply(None, LANE)
+    return roadmap.apply(None, LANE)
 
 
 def station(state, station_id):
-    return next(item for item in campaign.stations_of(state) if item["id"] == station_id)
+    return next(item for item in roadmap.stations_of(state) if item["id"] == station_id)
 
 
 def test_a_change_names_only_what_changes_and_the_rest_is_untouched():
     before = lane()
-    after = campaign.apply(before, {"stations": [{"id": "fence", "state": "passed", "date": "2031-03-09"}]})
+    after = roadmap.apply(before, {"stations": [{"id": "fence", "state": "passed", "date": "2031-03-09"}]})
     assert station(after, "fence") == {"id": "fence", "label": "Mend the fence", "state": "passed", "date": "2031-03-09"}
     assert station(after, "dig") == station(before, "dig") and station(after, "shed") == station(before, "shed")
     assert after["changed"] == ["fence"] and after["check"] == "2031-03-20" and after["level"] == "steady"
@@ -166,28 +166,28 @@ def test_a_change_names_only_what_changes_and_the_rest_is_untouched():
 
 def test_a_pass_says_which_day_and_an_old_date_does_not_stand_in():
     with pytest.raises(ValueError, match="give `date`"):
-        campaign.apply(lane(), {"stations": [{"id": "fence", "state": "passed"}]})
+        roadmap.apply(lane(), {"stations": [{"id": "fence", "state": "passed"}]})
 
 
 def test_a_new_station_needs_a_label_and_a_track_and_is_ahead():
-    after = campaign.apply(lane(), {"stations": [{"id": "gate", "label": "Hang the gate", "track": "Beds", "after": "dig"},
+    after = roadmap.apply(lane(), {"stations": [{"id": "gate", "label": "Hang the gate", "track": "Beds", "after": "dig"},
                                                  {"id": "pond", "label": "Dig a pond", "track": "Water", "state": "proposed"}]})
     assert [item["id"] for item in after["tracks"][0]["stations"]] == ["dig", "gate", "fence", "shed"]
     assert station(after, "gate")["state"] == "ahead" and after["tracks"][1] == {
         "caption": "Water", "stations": [{"state": "proposed", "id": "pond", "label": "Dig a pond"}]}
     with pytest.raises(ValueError, match="needs label"):
-        campaign.apply(lane(), {"stations": [{"id": "gate", "track": "Beds"}]})
+        roadmap.apply(lane(), {"stations": [{"id": "gate", "track": "Beds"}]})
 
 
 def test_flags_carry_reasons_and_the_level_follows_them():
     with pytest.raises(ValueError, match="burning_why"):
-        campaign.apply(lane(), {"burning": True})
-    burning = campaign.apply(lane(), {"focus": True, "focus_why": "spring", "stations": [
+        roadmap.apply(lane(), {"burning": True})
+    burning = roadmap.apply(lane(), {"focus": True, "focus_why": "spring", "stations": [
         {"id": "shed", "burning": True, "burning_why": "rain is coming"}]})
     assert burning["level"] == "burning"
-    cooled = campaign.apply(burning, {"stations": [{"id": "shed", "burning": None, "burning_why": None}]})
+    cooled = roadmap.apply(burning, {"stations": [{"id": "shed", "burning": None, "burning_why": None}]})
     assert cooled["level"] == "focus" and "burning" not in station(cooled, "shed")
-    assert campaign.apply(cooled, {"focus": None, "focus_why": None})["level"] == "steady"
+    assert roadmap.apply(cooled, {"focus": None, "focus_why": None})["level"] == "steady"
 
 
 @pytest.mark.parametrize("change, message", [
@@ -227,18 +227,18 @@ def test_flags_carry_reasons_and_the_level_follows_them():
 ])
 def test_a_bad_change_is_refused_in_words(change, message):
     with pytest.raises(ValueError, match=message):
-        campaign.apply(lane(), change)
+        roadmap.apply(lane(), change)
 
 
 def test_dropping_and_regrouping():
-    assert [item["id"] for item in campaign.stations_of(campaign.apply(lane(), {"dropped": ["shed"]}))] == ["dig", "fence"]
-    regrouped = campaign.apply(lane(), {"dropped": ["shed"], "tracks": [
+    assert [item["id"] for item in roadmap.stations_of(roadmap.apply(lane(), {"dropped": ["shed"]}))] == ["dig", "fence"]
+    regrouped = roadmap.apply(lane(), {"dropped": ["shed"], "tracks": [
         {"stations": [LANE["tracks"][0]["stations"][1]]}, {"caption": "Done", "stations": [LANE["tracks"][0]["stations"][0]]}]})
     assert [track.get("caption") for track in regrouped["tracks"]] == [None, "Done"] and regrouped["changed"] == ["shed"]
 
 
 def test_the_tool_stores_the_whole_lane_from_a_small_change(db):
-    tools.create_tracker("garden", "Garden", "campaign", {"short": "Garden"}, "The garden, bed by bed.", "weekly")
+    tools.create_tracker("garden", "Garden", "roadmap", {"short": "Garden"}, "The garden, bed by bed.", "weekly")
     plan = tools.record_observation("garden", "2031-03-01", "", "Three jobs: dig, mend the fence, paint the shed.")
     tools.record_assessment("garden", LANE, "First state.", [plan["id"]])
     fact = tools.record_observation("garden", "2031-03-09", "", "The fence is mended.", {"station": "fence"})
@@ -247,14 +247,14 @@ def test_the_tool_stores_the_whole_lane_from_a_small_change(db):
     stored = tools.record_assessment("garden", {"stations": [{"id": "fence", "state": "passed", "date": "2031-03-09"}],
                                                 "next": {"text": "Buy paint", "hot": True}}, "He said so.", [fact["id"]])
     assert stored["alert"] is None and stored["state"]["changed"] == ["fence"]
-    assert len(campaign.stations_of(Tracker.objects.get(slug="garden").assessments.first().state)) == 3
+    assert len(roadmap.stations_of(Tracker.objects.get(slug="garden").assessments.first().state)) == 3
     with pytest.raises(ValueError):
-        campaign.validate_subject({"layout": "tall"})
+        roadmap.validate_subject({"layout": "tall"})
 
 
 def test_a_lane_that_was_accepted_can_always_be_drawn(db):
     """Every field the board sorts or compares, filled in: what the validator lets through, the board draws."""
-    tools.create_tracker("garden", "Garden", "campaign", {"short": "Garden"}, "The garden, bed by bed.")
+    tools.create_tracker("garden", "Garden", "roadmap", {"short": "Garden"}, "The garden, bed by bed.")
     said = tools.record_observation("garden", "2031-03-01", "", "Everything about the garden at once.")
     tools.record_assessment("garden", {
         **LANE, "target_by": "2031-04-01", "note": "south side first", "focus": True, "focus_rank": 2, "focus_why": "spring",
@@ -337,7 +337,7 @@ def test_a_dry_run_says_what_it_would_do_and_writes_nothing(db, vault, capsys):
 def test_the_import_writes_trackers_events_and_one_state_per_lane(imported):
     stretch = Tracker.objects.get(slug="stretch")
     assert stretch.subject == {"color": "red", "started": "2031-02-20", "alert_after": 3, "rank": 0}
-    assert stretch.brief == "Any ten minutes count." and stretch.view == "campaign_map"
+    assert stretch.brief == "Any ten minutes count." and stretch.view == "roadmap"
     assert sorted(stretch.observations.values_list("summary", flat=True)) == [
         "(imported: an event day with no text in the log)", "Stretched for ten minutes"]
     assert Tracker.objects.get(slug="early_walk").status == "paused"
@@ -348,7 +348,7 @@ def test_the_import_writes_trackers_events_and_one_state_per_lane(imported):
     assert "burning" not in state and garden.assessments.get().evidence.get().payload == {"station": "dig"}
     tasks = Tracker.objects.get(slug="tasks")
     assert tasks.status == "paused" and tasks.brief == "Record what he reports."
-    assert {item["id"]: item["state"] for item in campaign.stations_of(tasks.assessments.get().state)} == {
+    assert {item["id"]: item["state"] for item in roadmap.stations_of(tasks.assessments.get().state)} == {
         "glaze": "passed", "permit": "ahead"}
 
 
@@ -359,10 +359,10 @@ def test_the_board_is_built_from_the_rows(imported):
     garden = board["lanes"][0]
     assert (garden["_meta"], garden["_wide"], garden["short"]) == ("1 / 3 · chk Mar 12", False, "Garden")
     assert "next" not in garden and "level" not in garden
-    assert board["focus"] == [{"title": "Garden", "why": "spring", "rank": 1, "campaign": "garden"}]
+    assert board["focus"] == [{"title": "Garden", "why": "spring", "rank": 1, "roadmap": "garden"}]
     assert board["burning"] == [] and board["burning_more"] == 0
     assert board["next"] == [{"text": "Order timber", "source": "Garden", "lane": "garden", "hot": True}]
-    assert [(item["station"], item["campaign"], item["lane"]) for item in board["trail"]] == [
+    assert [(item["station"], item["roadmap"], item["lane"]) for item in board["trail"]] == [
         ("glaze", "Tasks", "tasks"), ("dig", "Garden", "garden")]
     assert [(day["date"], [item["label"] for item in day["items"]]) for day in board["horizon"]] == [
         ("2031-03-11", ["Tasks: Harbour permit"]), ("2031-03-12", ["Garden"]), ("2031-03-15", ["Boat: Sand the hull"])]
@@ -370,14 +370,14 @@ def test_the_board_is_built_from_the_rows(imported):
 
 def test_a_check_date_that_has_gone_by_burns_until_it_is_moved(imported):
     late = life.board(datetime.date(2031, 3, 16))
-    assert [(item["campaign"], item.get("station"), item["since"], item["why"]) for item in late["burning"]] == [
+    assert [(item["roadmap"], item.get("station"), item["since"], item["why"]) for item in late["burning"]] == [
         ("garden", None, "Mar 12", life.OVERDUE), ("boat", "hull", "Mar 15", life.OVERDUE),
         ("tasks", "permit", "Mar 11", life.OVERDUE)]
     garden = Tracker.objects.get(slug="garden")
     tools.record_observation("garden", "2031-03-16", "", "Look again at the end of the month.")
     tools.record_assessment("garden", {"check": "2031-03-30"}, "He moved the date.",
                             [garden.observations.order_by("-id").first().pk])
-    assert "garden" not in [item["campaign"] for item in life.board(datetime.date(2031, 3, 16))["burning"]]
+    assert "garden" not in [item["roadmap"] for item in life.board(datetime.date(2031, 3, 16))["burning"]]
 
 
 def test_a_second_import_is_refused_and_replace_starts_over(imported, tracker):
@@ -489,7 +489,7 @@ def jsonable(view): return view
 
 def test_the_check_passes_on_the_known_differences_and_fails_on_any_other(imported, tmp_path, capsys):
     progress, _ = imported
-    old = life.board(DAY)
+    old = json.loads(json.dumps(life.board(DAY)).replace('"roadmap": ', '"campaign": '))   # the vault's word for it
     old["quiet"] = ["Boat"]
     old["next"] = [{"text": action["text"], "source": action["source"], "hot": action["hot"]} for action in old["next"]]
     old["trail"] = [{**item, "label": "the log's own wording", "station": "garden." + item["station"]} for item in old["trail"]]
@@ -509,13 +509,14 @@ def test_the_check_passes_on_the_known_differences_and_fails_on_any_other(import
 
 
 def test_overdue_checks_are_a_known_difference():
-    late = {"title": "Garden", "since": "Mar 12", "why": life.OVERDUE, "path": "Garden", "rank": 100, "campaign": "garden"}
-    flagged = {"title": "Boat", "since": "", "why": "leaks", "path": "Boat", "rank": 1, "campaign": "boat"}
+    late = {"title": "Garden", "since": "Mar 12", "why": life.OVERDUE, "path": "Garden", "rank": 100, "roadmap": "garden"}
+    flagged = {"title": "Boat", "since": "", "why": "leaks", "path": "Boat", "rank": 1, "roadmap": "boat"}
     empty = {key: [] for key in ("pulse", "focus", "horizon", "trail", "next", "lanes", "quiet")}
-    old = {**empty, "today": "2031-03-16", "burning": [flagged], "burning_more": 0, "focus_more": 0}
+    in_the_vault = {"title": "Boat", "since": "", "why": "leaks", "path": "Boat", "rank": 1, "campaign": "boat"}
+    old = {**empty, "today": "2031-03-16", "burning": [in_the_vault], "burning_more": 0, "focus_more": 0}
     new = {**old, "burning": [flagged, late]}
     verdicts = {key: (verdict, acceptable) for key, verdict, acceptable in import_life.compare(old, new)}
     assert verdicts["burning"] == ("equal, 1 overdue check(s) derived at read set aside", True)
-    missing = {**flagged, "title": "Kiln", "campaign": "kiln"}
+    missing = {**flagged, "title": "Kiln", "roadmap": "kiln"}
     assert not import_life.compare({**old, "burning": [flagged, missing]}, new)[2][2], "an overdue item does not stand in for a real one"
     assert not import_life.compare(old, {**old, "burning": [late, flagged, {**flagged, "why": "other"}]})[2][2]

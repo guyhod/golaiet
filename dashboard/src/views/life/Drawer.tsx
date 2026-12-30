@@ -4,7 +4,7 @@ import { usePolled } from "../../polled";
 import { Dots } from "./Panels";
 import { dayOf, findStation, historyOf, laneOf } from "./lookup";
 import { fmt } from "../../stations/palette";
-import type { Campaign, Station, StationState } from "../../stations/types";
+import type { Roadmap, Station, StationState } from "../../stations/types";
 import type { Board, Pulse, Selection } from "./types";
 
 // What opens on a click: the thing itself, then its History, the facts filed on its tracker in Guy's
@@ -64,12 +64,12 @@ function Facts({ detail, station }: { detail: TrackerDetail; station?: string })
 }
 
 function StationBody({ lane, station, caption, history, onSelect }: {
-  lane: Campaign; station: Station; caption?: string; history: ReactNode; onSelect: (selection: Selection) => void;
+  lane: Roadmap; station: Station; caption?: string; history: ReactNode; onSelect: (selection: Selection) => void;
 }) {
   return (
     <>
       <div className="crumb">
-        <button className="link" onClick={() => onSelect({ kind: "lane", campaign: lane.id })}>{lane.title}</button>
+        <button className="link" onClick={() => onSelect({ kind: "lane", roadmap: lane.id })}>{lane.title}</button>
         {caption ? ` › ${caption}` : ""}
       </div>
       <h2>{station.label}</h2>
@@ -93,7 +93,7 @@ function StationBody({ lane, station, caption, history, onSelect }: {
   );
 }
 
-function LaneBody({ lane, history, onSelect }: { lane: Campaign; history: ReactNode; onSelect: (selection: Selection) => void }) {
+function LaneBody({ lane, history, onSelect }: { lane: Roadmap; history: ReactNode; onSelect: (selection: Selection) => void }) {
   return (
     <>
       <h2>{lane.title}</h2>
@@ -116,7 +116,7 @@ function LaneBody({ lane, history, onSelect }: { lane: Campaign; history: ReactN
             <ul className="stations">
               {(track.stations ?? []).map((station) => (
                 <li key={station.id}>
-                  <button className={`station-row is-${station.state}`} onClick={() => onSelect({ kind: "station", campaign: lane.id, station: station.id })}>
+                  <button className={`station-row is-${station.state}`} onClick={() => onSelect({ kind: "station", roadmap: lane.id, station: station.id })}>
                     <i className={`mark mark-${station.state}`} />
                     <span className="station-label">{station.label}</span>
                     <span className="station-when">
@@ -160,7 +160,7 @@ function PracticeBody({ tile }: { tile: Pulse }) {
 /** A lane the map does not draw, read from its tracker, so that a station opened from Burning, the
  *  horizon, Next or the trail shows what it is and not only its history. */
 function Undrawn({ selection, onSelect }: { selection: Exclude<Selection, { kind: "practice" }>; onSelect: (selection: Selection) => void }) {
-  const { data: detail, error } = usePolled<TrackerDetail>(detailUrl(selection.campaign));
+  const { data: detail, error } = usePolled<TrackerDetail>(detailUrl(selection.roadmap));
   if (!detail) return <p className="none">{error ? `Cannot load this lane: ${error}` : "Loading…"}</p>;
   const lane = laneOf(detail);
   const found = lane && selection.kind === "station" ? findStation(lane, selection.station) : undefined;
@@ -185,7 +185,7 @@ export function Drawer({ selection, board, sheet, onClose, onSelect }: {
     const tile = board.pulse.find((candidate) => candidate.id === selection.id);
     body = tile ? <PracticeBody tile={tile} /> : <p className="none">This practice is off the board.</p>;
   } else {
-    const lane = board.lanes.find((candidate) => candidate.id === selection.campaign);
+    const lane = board.lanes.find((candidate) => candidate.id === selection.roadmap);
     const found = lane && selection.kind === "station" ? findStation(lane, selection.station) : undefined;
     if (lane && found) {
       body = <StationBody lane={lane} station={found.station} caption={found.track.caption} onSelect={onSelect}

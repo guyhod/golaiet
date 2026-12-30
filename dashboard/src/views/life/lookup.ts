@@ -1,18 +1,18 @@
 // Finding things on the board and in a tracker's rows: pure, so Vitest covers it.
 import type { Assessment, Observation, TrackerDetail } from "../../api";
-import type { Campaign, Station, Track } from "../../stations/types";
+import type { Roadmap, Station, Track } from "../../stations/types";
 import type { Board, Selection } from "./types";
 
 /** A lane the map does not draw (paused, or no room), from its tracker: the board lists such a lane by
  *  name only, and its stations still show in Burning, the horizon, Next and the trail. */
-export function laneOf(detail: TrackerDetail): Campaign | undefined {
+export function laneOf(detail: TrackerDetail): Roadmap | undefined {
   const state = detail.latest_assessment?.state;
   if (!state || !Array.isArray(state.tracks)) return undefined;
   const short = typeof detail.subject.short === "string" ? detail.subject.short : detail.title;
-  return { ...(state as Partial<Campaign>), id: detail.slug, title: detail.title, short, tracks: state.tracks, _wide: false, _meta: "" };
+  return { ...(state as Partial<Roadmap>), id: detail.slug, title: detail.title, short, tracks: state.tracks, _wide: false, _meta: "" };
 }
 
-export function findStation(lane: Campaign, id: string): { track: Track; station: Station } | undefined {
+export function findStation(lane: Roadmap, id: string): { track: Track; station: Station } | undefined {
   for (const track of lane.tracks) {
     for (const station of track.stations ?? []) if (station.id === id) return { track, station };
   }
@@ -20,17 +20,17 @@ export function findStation(lane: Campaign, id: string): { track: Track; station
 }
 
 /** The lanes that have something due on a day of the horizon. */
-export function campaignsOn(board: Board, date: string): Set<string> {
+export function roadmapsOn(board: Board, date: string): Set<string> {
   const day = board.horizon.find((candidate) => candidate.date === date);
-  return new Set((day?.items ?? []).map((item) => item.campaign));
+  return new Set((day?.items ?? []).map((item) => item.roadmap));
 }
 
 /** What a focus pushed from a conversation opens: a practice's tile, a lane, or one station of it. */
 export function selectionFor(board: Board, slug: string, params: Record<string, unknown>): Selection {
   if (board.pulse.some((tile) => tile.id === slug)) return { kind: "practice", id: slug };
   return typeof params.station === "string"
-    ? { kind: "station", campaign: slug, station: params.station }
-    : { kind: "lane", campaign: slug };
+    ? { kind: "station", roadmap: slug, station: params.station }
+    : { kind: "lane", roadmap: slug };
 }
 
 /** The day a fact counts for, as the board writes days. A fact dated to a bare day is stored as that

@@ -14,7 +14,7 @@ Golaiet gives that pattern one name, a **Tracker**, and one implementation.
 
 | Term | Meaning | What it was called before |
 |---|---|---|
-| **Tracker** | One thing Guy is tracking: a subject plus standing instructions on how to collect and judge it | `Company`+`Thesis` / `Country` / campaign or practice |
+| **Tracker** | One thing Guy is tracking: a subject plus standing instructions on how to collect and judge it | `Company`+`Thesis` / `Country` / roadmap or practice |
 | **Observation** | A dated fact from a source, attached to a tracker. Never edited | `Evidence` / conflict record / Inbox line |
 | **Assessment** | A dated judgment about a tracker: a state, a reason, the observations it rests on. Append-only | `Evaluation`+`SanityCheck` / `peace_score`+heat / burning, focus, station state |
 | **Alert** | An assessment that crossed a line and was pushed to Guy | opportunity Telegram / none / `alert` in `progress.md` |

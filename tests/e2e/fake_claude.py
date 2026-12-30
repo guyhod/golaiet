@@ -36,7 +36,7 @@ same thing every time.
     Correct <title>: <field> <number>     search_observations for its newest entry, then the entry that replaces it
     Average <title>: <field> on <page>    add_component, a number with that field's average by day
     Remind <text>                         create_reminder, once, a few seconds from now
-    Lane <title>: <station>               create_tracker (campaign kind), the fact, then the lane's first state
+    Lane <title>: <station>               create_tracker (roadmap kind), the fact, then the lane's first state
     Voyage <title>                        the same for a lane of three tracks that meet in a decision, with a setup after it
     Point <component> at <station>        set_focus on that station inside the component
     Map <title>: <lane> on <page>         add_component, that lane's stations across the page, then set_focus on it
@@ -113,7 +113,7 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
     if words and words[0].lower() == "lane":
         title, _, station = " ".join(words[1:]).partition(": ")
         slug = slug_of(title)
-        return [("create_tracker", {"slug": slug, "title": title, "kind": "campaign", "subject": {}, "brief": f"The {title} lane."}),
+        return [("create_tracker", {"slug": slug, "title": title, "kind": "roadmap", "subject": {}, "brief": f"The {title} lane."}),
                 ("record_observation", {"slug": slug, "observed_at": sent_day, "source_url": "", "summary": prompt.strip()}),
                 ("record_assessment", {"slug": slug, "reason": "Guy named the first station.", "evidence_ids": [PREVIOUS_ID],
                                        "state": {"stations": [{"id": slug_of(station), "label": station, "track": "", "state": "current"}]}})], \
@@ -126,7 +126,7 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
                                                     {"id": "route", "label": "Pick a route", "state": "decision", "rank": 2, "requires": ["paint", "pack"]},
                                                     {"id": "setup", "label": "Set up", "state": "ahead", "rank": 3}]},
                   {"caption": "Crew", "stations": [{"id": "pack", "label": "Pack food", "state": "ahead"}]}]
-        return [("create_tracker", {"slug": slug, "title": title, "kind": "campaign", "subject": {}, "brief": f"The {title} lane."}),
+        return [("create_tracker", {"slug": slug, "title": title, "kind": "roadmap", "subject": {}, "brief": f"The {title} lane."}),
                 ("record_observation", {"slug": slug, "observed_at": sent_day, "source_url": "", "summary": prompt.strip()}),
                 ("record_assessment", {"slug": slug, "reason": "Guy named the stations.", "evidence_ids": [PREVIOUS_ID], "state": {"tracks": tracks}})], \
             f"{title} is a lane."
@@ -137,8 +137,8 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
         title, _, rest = " ".join(words[1:]).partition(": ")
         lane, _, page = rest.partition(" on ")
         return [("add_component", {"slug": slug_of(title), "page": slug_of(page), "type": "roadmap", "title": title, "width": 4,
-                                   "config": {"campaign": slug_of(lane)},
-                                   "source": {"query": {"from": "trackers", "trackers": [slug_of(lane)], "columns": {"campaign": "state.tracks"}}}}),
+                                   "config": {"roadmap": slug_of(lane)},
+                                   "source": {"query": {"from": "trackers", "trackers": [slug_of(lane)], "columns": {"roadmap": "state.tracks"}}}}),
                 ("set_focus", {"component": slug_of(title)})], f"{title} is on {page}."
     if words and words[0].lower() == "track" and "good below" in prompt.lower():
         ticker, line = words[1].strip(",").upper(), float(words[-1])

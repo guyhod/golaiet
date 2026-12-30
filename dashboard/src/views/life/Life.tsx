@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePolled } from "../../polled";
-import { CampaignMap } from "../../stations/CampaignMap";
+import { StationMap } from "../../stations/StationMap";
 import { Drawer } from "./Drawer";
 import { BurningPanel, FocusPanel, HorizonBar, Legend, NextPanel, PulseRow, PulseTile } from "./Panels";
-import { campaignsOn, selectionFor } from "./lookup";
+import { roadmapsOn, selectionFor } from "./lookup";
 import type { Board, Selection } from "./types";
 
 // The Life screen: Guy's practices along the top, what is burning and in focus, the week ahead, the map
-// of his campaigns, the next actions and what passed. On a wide window it is one fixed 1920×1080 canvas
+// of his roadmaps, the next actions and what passed. On a wide window it is one fixed 1920×1080 canvas
 // scaled to fit, so a wall shows everything and nothing scrolls; on a narrow one the same parts flow
 // down the page and the drawer is a sheet from the bottom.
 
@@ -55,18 +55,18 @@ export function Life({ pushed }: { pushed: Pushed | null }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [selection]);
 
-  const due = useMemo(() => (board && filterDate ? campaignsOn(board, filterDate) : null), [board, filterDate]);
+  const due = useMemo(() => (board && filterDate ? roadmapsOn(board, filterDate) : null), [board, filterDate]);
 
   if (!board) {
     return <div className="life" ref={box}><p className="empty">{error ? `Cannot load the board: ${error}` : "Loading the board…"}</p></div>;
   }
 
-  const select = (campaign: string, station?: string) =>
-    setSelection(station ? { kind: "station", campaign, station } : { kind: "lane", campaign });
+  const select = (roadmap: string, station?: string) =>
+    setSelection(station ? { kind: "station", roadmap, station } : { kind: "lane", roadmap });
   const next = due ? board.next.filter((action) => due.has(action.lane)) : board.next;
   const filterLabel = filterDate ? board.horizon.find((day) => day.date === filterDate)?.label ?? filterDate : null;
   const onMap = selection && selection.kind !== "practice"
-    ? { campaign: selection.campaign, station: selection.kind === "station" ? selection.station : undefined }
+    ? { roadmap: selection.roadmap, station: selection.kind === "station" ? selection.station : undefined }
     : null;
   const today = new Date(`${board.today}T00:00:00`);
   const dateBlock = (
@@ -102,7 +102,7 @@ export function Life({ pushed }: { pushed: Pushed | null }) {
             {panels.focus("focus")}
             {panels.horizon("horizon")}
             <section className="card map-card" style={{ gridArea: "map" }}>
-              <CampaignMap lanes={board.lanes} maxHeight={MAP_ROOM} onSelect={select} selected={onMap} dim={due} />
+              <StationMap lanes={board.lanes} maxHeight={MAP_ROOM} onSelect={select} selected={onMap} dim={due} />
             </section>
             {panels.next("next")}
             <Legend quiet={board.quiet} style={{ gridArea: "legend" }} />
@@ -123,7 +123,7 @@ export function Life({ pushed }: { pushed: Pushed | null }) {
       {panels.focus()}
       {panels.horizon()}
       <section className="card map-card scrolls">
-        <CampaignMap lanes={board.lanes} onSelect={select} selected={onMap} dim={due} />
+        <StationMap lanes={board.lanes} onSelect={select} selected={onMap} dim={due} />
       </section>
       {panels.next()}
       <Legend quiet={board.quiet} />

@@ -34,7 +34,7 @@ dashboard decides nothing: it draws what the database says.
 | `scheduler/` | `Job` rows define the schedule; a single process re-syncs APScheduler from the table every 30 s; `JobRun` is the run log, cost ledger and heartbeat | investment_engine `scheduler/` (models, jobs, dispatcher, market_hours) |
 | `agent/` | Builds the prompt, runs the Claude CLI headless with the MCP config, parses JSON, retries unparseable replies, aborts the whole loop on billing markers, tallies cost | investment_engine `scheduler/runner.py` + `agent_flow.py`; conflict map `research/runner.py` |
 | `agent/tools` (MCP server) | The agent's only way to touch Golaiet: typed tools over the Django ORM (§5) | new |
-| `kinds/` | One module per tracker kind: subject, payload and state schemas, ordered levels, prompts, the alert rule, default jobs, view name. `topic` (collect + judge as two jobs), `country_risk` (one research session that files sources and the record), `stock` (ticks and the threshold rule from one shared script, news from a daily session), and the two life kinds, which have no jobs and are filled from the conversation: `practice` (events in, the counter computed at read) and `campaign` (a small change in, the whole lane stored; `core/life.py` builds the board from both). `journal` has no jobs either: its subject names the fields of an entry, so one kind holds anything that is told | conflict map `research/country.py`, investment_engine `core/monitor.py` |
+| `kinds/` | One module per tracker kind: subject, payload and state schemas, ordered levels, prompts, the alert rule, default jobs, view name. `topic` (collect + judge as two jobs), `country_risk` (one research session that files sources and the record), `stock` (ticks and the threshold rule from one shared script, news from a daily session), and the two life kinds, which have no jobs and are filled from the conversation: `practice` (events in, the counter computed at read) and `roadmap` (a small change in, the whole lane stored; `core/life.py` builds the board from both). `journal` has no jobs either: its subject names the fields of an entry, so one kind holds anything that is told | conflict map `research/country.py`, investment_engine `core/monitor.py` |
 | `api/` | django-ninja: trackers, observations, assessments, the life board (`/api/life`), focus (GET + SSE), health | both repos' `api/api.py` |
 | `dashboard/` | Vite + React in its own container: nginx serves the build and proxies `/api`, `/admin` and `/static` to Django. Shell (header, alert banner, main view) + a view registry keyed by tracker kind | `Life/Golaiet/Claude/dashboard-react`, conflict map `frontend/src/map` |
 
@@ -47,7 +47,7 @@ row or a JSON payload validated by the tracker kind.
 | Column | Notes |
 |---|---|
 | slug, title | `country-risk/isr`, `stock/ceg`, `topic/vram-supply` |
-| kind | `topic` / `country_risk` / `stock` / `campaign` / `practice` / `journal`: selects payload schema and default view |
+| kind | `topic` / `country_risk` / `stock` / `roadmap` / `practice` / `journal`: selects payload schema and default view |
 | subject | JSON: `{iso3:"ISR"}` / `{ticker:"CEG", good_below:170}` / `{query:"..."}` / `{fields:[{name:"hours", type:"number", unit:"h"}]}` |
 | brief | TEXT. Standing instructions for collecting and judging this tracker. Editable text, rendered into prompts. The thesis lives in text, never in code (investment_engine decision, 2026-07) |
 | view, view_params | Default view and parameters for focus |
@@ -163,7 +163,7 @@ draws; `dashboard/src/components/<type>.tsx` only draws, inside the one frame
 that all share (`Frame.tsx`: title, size, the empty and the failed state, the
 mark and the scroll of a focus). Tests fail when the two lists differ. The
 types now are number, line, bars, levels, list, table, text and roadmap
-(one campaign's stations; the map is `dashboard/src/stations/`, which the Life
+(one roadmap's stations; the map is `dashboard/src/stations/`, which the Life
 screen draws too, and a focus can point at one station). A type names
 the columns it needs and those it can take; a table takes any, and a text has
 its words in its config and no source.
@@ -191,7 +191,7 @@ or field is refused with a list of what there is.
 
 A field is a column of the table, `tracker.<column>`, `subject.<key>`,
 `payload.<key>` (observations), `state.<key>` (assessments, and on trackers
-the latest judgment's; a campaign's `state.tracks` is all its stations, by
+the latest judgment's; a roadmap's `state.tracks` is all its stations, by
 track, as one JSON value), or a number that the kind offers in its `MEASURES`: a
 stock's price, a country's peace score, a topic's score, and a topic's
 **reading**, one number named in its subject that every collect run reads
@@ -299,7 +299,7 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `create_tracker(slug, title, kind, subject, brief, cadence)` | creates tracker + default jobs |
 | `update_tracker(slug, brief?, cadence?, status?, subject?, title?)` | prefer this over a second tracker on the same subject |
 | `record_observation(slug, observed_at, source_url, summary, payload)` | validated by kind; duplicate URL is a no-op |
-| `record_assessment(slug, state, reason, evidence_ids)` | append-only; applies the kind's alert rule and, where the kind has one, its evidence rule (a campaign change cites an observation of what Guy said) |
+| `record_assessment(slug, state, reason, evidence_ids)` | append-only; applies the kind's alert rule and, where the kind has one, its evidence rule (a roadmap change cites an observation of what Guy said) |
 | `raise_alert(slug, level, text)` | for judgment-based alerts outside the level rule; returns the open alert at the same level |
 | `set_focus(slug?, view_params?, note?, component?, page?, screen?, enlarge?)` | a tracker (and one observation, lens or station in it), a component on its page (and what is inside it, or enlarged), a page, or a fixed screen; nothing closes what is open and returns to the main screen, Life. What does not exist is refused |
 | `list_pages()`, `add_page(…)`, `update_page(slug, …)`, `remove_page(slug, with_components?)` | the tabs that were added; a page that holds components is removed only when that is said |
@@ -499,9 +499,9 @@ that, and the scheduler bounds parallelism anyway.
 
 - One Vite + React app (`dashboard/`, no other dependencies), built in its own image (`dashboard/Dockerfile`, node stage then nginx) and served at `/` on port 8003; nginx proxies `/api`, `/admin` and `/static` to the Django container, with buffering off on the event stream. No `file://`, no Obsidian Sync hop, so the kiosk opens a URL. On the host, `make dashboard-dev` runs Vite on 5174 against `make run` on 8003.
 - Shell: header (heartbeat time, stale banner when the health endpoint says so, the latest alert of the last 24 h), main view. The drawer arrives with the globe.
-- **View registry:** `{ feed, globe, price, campaign_map }`. A tracker kind names its view and whether it wants the wide module. `feed` is generic: assessment tile, observation list, provenance to sources. `globe` (country_risk) paints every country tracker by level and shows the opened country's record beside it; clicking another painted country switches the record locally.
-- Overview (no focus): tiles of all active trackers by latest level, hottest first (`level_rank` from the API, so the app knows no kind's levels). Click a tile: local drill-down into its view. Life trackers (`practice`, `campaign`) are left out of it: they have their own screen.
-- Life: `campaign_map` is a screen, not a module. It draws `GET /api/life` in one read (pulse row, burning, focus, the week ahead, the map, next actions, what passed); a click opens a drawer whose History is the tracker's observations from `GET /api/trackers/{slug}`. It is the main screen: the app opens on it, at `/` and at `/life` alike, with the bar to every other screen (the admin's call, 2026-12-29; until then `/life` was a wall that showed it alone).
+- **View registry:** `{ feed, globe, price, roadmap }`. A tracker kind names its view and whether it wants the wide module. `feed` is generic: assessment tile, observation list, provenance to sources. `globe` (country_risk) paints every country tracker by level and shows the opened country's record beside it; clicking another painted country switches the record locally.
+- Overview (no focus): tiles of all active trackers by latest level, hottest first (`level_rank` from the API, so the app knows no kind's levels). Click a tile: local drill-down into its view. Life trackers (`practice`, `roadmap`) are left out of it: they have their own screen.
+- Life: `roadmap` is a screen, not a module. It draws `GET /api/life` in one read (pulse row, burning, focus, the week ahead, the map, next actions, what passed); a click opens a drawer whose History is the tracker's observations from `GET /api/trackers/{slug}`. It is the main screen: the app opens on it, at `/` and at `/life` alike, with the bar to every other screen (the admin's call, 2026-12-29; until then `/life` was a wall that showed it alone).
 - Focus event (`/api/focus/stream`, one event per change, reconnects by itself): switch to the tracker's view with the pushed parameters, to a screen or a page, or, with nothing named, close what is open and return to the main screen, Life. Every open window acts on it once; one that a connect repeats changes nothing. The same stream carries a `data` event when something was recorded or changed, and every screen then reads again what it shows; once a minute it reads anyway, which is all there is when the stream is down.
 - Pages (`GET /api/pages`): the bar has the fixed screens and after them the pages, each with its components ready to draw, read every 15 s and at once after a focus. A component's title opens it large; a tracker's name in it opens the tracker. A focus goes to the component's page, scrolls to it and marks it. The screen lays components out by itself from their order and size: four columns, two under 80rem, one under 45rem. A component that cannot be drawn says so in its own frame and leaves the page standing.
 - Geometry ships with the app; no network at render time (conflict map rule, keeps a static export possible).
