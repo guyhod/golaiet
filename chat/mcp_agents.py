@@ -95,8 +95,8 @@ def give_full_access(agent: MCPAgent) -> None:
 
 def forget_session(agent: MCPAgent) -> None:
     """The next message opens a new session. For an agent whose standing changed: the one it had was told
-    other rules, and holds what those let it see."""
-    Conversation.objects.filter(mcp_agent=agent).update(session_id="")
+    other rules, and holds what those let it see. Nor is the new one told what was said until now."""
+    Conversation.objects.filter(mcp_agent=agent).update(session_id="", session_made_with="", remembered_from=timezone.now())
 
 
 def set_tokens(agent: MCPAgent, **tokens) -> None:

@@ -106,7 +106,9 @@ alert. An outage must never look like a quiet day.
 
 ### conversation / message
 conversation: channel · chat_id · mcp_agent FK (the agent on the other
-side; empty for the admin's own) · session_id (for `--resume`) · last_message_at.
+side; empty for the admin's own) · session_id (for `--resume`) · session_made_with
+(the mark of the prompt and the tools it was opened with) · remembered_from ·
+last_message_at.
 message: conversation FK · direction · text · telegram_message_id ·
 sent_at (Telegram's own time for the message; for a forward, the
 original's) · read_at (between Golaiet and an MCP agent: when the other side
@@ -338,7 +340,7 @@ file tools at all (`--tools` narrows the built-ins; MCP tools are unaffected).
 
 - **Runtime:** Claude Code CLI, headless: `claude --print --output-format json --mcp-config <per-run file> --strict-mcp-config`. **`--safe-mode` is never used**: probed 2026-10-09, it disables every MCP server including the one on the command line (init reported none). `--bare` is never used either: it strips the web tools. Host customisations are kept out by pointing `CLAUDE_CONFIG_DIR` at a directory of our own (the same tool probe: 27 s and 67k input tokens with the host config, 4 s and 50k with a clean one) and `--tools WebSearch,WebFetch` leaves Bash and the file tools out of the session entirely.
 - **Identity:** one agent, "Golaiet". System prompt in `agent/CLAUDE.md`, versioned in this repo. A prompt says what to do; it never repeats a value that lives in the data (practice lists and thresholds went stale in `Life/Golaiet` prompts).
-- **Continuity:** per-conversation `--resume`. A stale session id degrades to a fresh session and the new id is stored (Organism rule).
+- **Continuity:** per-conversation `--resume`, through `agent/session.py`. A resumed session keeps the system prompt and the tool definitions it was opened with, whatever the command line says (found 2026-12-30: a tool that had changed never reached the live conversations). So once the prompt or a tool changed, the next message opens a new session, which is given the latest messages of the conversation. A stale session id degrades to a fresh session and the new id is stored (Organism rule).
 - **Thinking cap** on reply sessions (the conflict map's ask box went from 80 s to 14 s with a 1,500-token cap). No cap on collect sessions.
 - **Cost:** every `JobRun` records `cost_usd`. Billing or quota markers in the CLI output stop the whole loop, not just the job. The marker list is a maintained file, because an unknown quota message once burned a queue.
 - **Memory:** Phase 0 has none beyond resumed sessions and tracker briefs. Whether to add a git-tracked `MEMORY.md` the agent edits is an open decision.

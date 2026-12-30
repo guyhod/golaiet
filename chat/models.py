@@ -108,6 +108,10 @@ class Conversation(models.Model):
     mcp_agent = models.OneToOneField(MCPAgent, null=True, blank=True, on_delete=models.PROTECT, related_name="conversation",
                                      help_text="The agent on the other side; empty for the admin's own conversation.")
     session_id = models.CharField(max_length=64, blank=True, help_text="Claude CLI session for --resume.")
+    session_made_with = models.CharField(max_length=64, blank=True, default="", editable=False, help_text="The mark of the prompt and the "
+                                         "tools the session was opened with. When the code's is another, a new one is opened.")
+    remembered_from = models.DateTimeField(null=True, blank=True, editable=False, help_text="A new session is told of no message "
+                                           "from before this: the agent's standing changed then.")
     # Guy's own rules for every report.
     # A row and not prompt text: they are his to edit, and a practice the agent creates in
     # conversation has no brief of its own to carry them yet.

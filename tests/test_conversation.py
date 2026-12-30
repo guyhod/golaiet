@@ -15,6 +15,7 @@ from django.core.management.base import CommandError
 from agent import flows, tools
 from agent.flows import brief, reply
 from agent.runner import AgentResult, build_cmd
+from agent.session import made_with
 from chat import poller, telegram
 from chat.models import Conversation, Message
 from core.models import Observation, Tracker
@@ -466,7 +467,8 @@ def test_list_prints_what_would_be_run_with_no_session_and_no_database(tmp_path,
 @pytest.fixture
 def week(chat):
     """A conversation, and a board with a week on it: a pass, an event, a check gone by, a proposal."""
-    Conversation.objects.create(chat_id="6307", session_id="22222222-2222-2222-2222-222222222222")
+    Conversation.objects.create(chat_id="6307", session_id="22222222-2222-2222-2222-222222222222",
+                                session_made_with=made_with(reply.SYSTEM_PROMPT))
     tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01"}, "Ten minutes count.")
     tools.record_observation("stretch", "2031-03-12", "", "Stretched.")
     tools.create_tracker("garden", "Garden", "campaign", {"short": "Garden"}, "Bed by bed.")
