@@ -43,8 +43,8 @@ STATION_TYPES = {"id": str, "label": str, "state": str, "date": "day", "check": 
                  "focus_title": str, "options": "words", "requires": "words", "join": str, "join_next": str, "ref": str}
 LANE_FIELDS, TRACK_FIELDS, STATION_FIELDS = tuple(LANE_TYPES), tuple(TRACK_TYPES), tuple(STATION_TYPES)
 DERIVED = ("level", "changed")
-# What a query can name in a lane's state: its own fields. The stations are the Life screen's to draw.
-STATE_FIELDS = {"level": str, **{field: str if expected == "day" else expected for field, expected in LANE_TYPES.items()}}
+# What a query can name in a lane's state: its own fields, and `tracks`, the stations by their tracks as one value.
+STATE_FIELDS = {"level": str, "tracks": list, **{field: str if expected == "day" else expected for field, expected in LANE_TYPES.items()}}
 
 
 def jobs(subject: dict) -> tuple[dict, ...]:

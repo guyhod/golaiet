@@ -13,7 +13,7 @@ from importlib import import_module
 from core import source as sources
 from core.models import Tracker
 
-NAMES = ("number", "line", "bars", "levels", "list", "table", "text")
+NAMES = ("number", "line", "bars", "levels", "list", "table", "text", "campaignmap")
 
 # A page is four columns wide; a narrow screen gives every component the whole width.
 WIDEST = 4

@@ -105,6 +105,26 @@ test("the last change to the dashboard is taken back in chat, and the screen fol
   expect(await names()).toEqual(before);
 });
 
+test("a campaign's stations are drawn on a page, whole on a wall and scrolled inside the component on a phone", async ({ page }, testInfo) => {
+  await page.setViewportSize(WALL);
+  await page.goto("/");
+  expect(await say("Voyage Island")).toBe("Island is a lane.");
+  expect(await say("Map Island map: Island on Market")).toBe("Island map is on Market.");
+  const map = page.getByRole("region", { name: "Island map" });
+  for (const station of ["Sand it", "Paint it", "Sew them", "Pick a route", "Set up", "Pack food"]) await expect(map.locator("svg")).toContainText(station);
+  await expect(map.locator("svg path")).toHaveCount(2);   // the decision's two requirements, from the tracks above and below it
+  const stations = map.getByRole("group", { name: "Stations of Island" });
+  const hidden = () => stations.evaluate((box) => box.scrollWidth - box.clientWidth);
+  expect(await hidden()).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath("map-wall.png") });
+  await page.setViewportSize(PHONE);
+  await expect.poll(hidden).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: testInfo.outputPath("map-phone.png") });
+  await map.locator("svg g").filter({ hasText: "Paint it" }).last().click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Island" })).toBeVisible();
+});
+
 test("the screen moves by itself to one component on its page, opens it large, then goes to one finding inside a tracker", async ({ page }) => {
   expect(await say("Show everything")).toBe("Showing everything.");
   await page.goto("/");

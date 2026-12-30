@@ -37,6 +37,8 @@ same thing every time.
     Average <title>: <field> on <page>    add_component, a number with that field's average by day
     Remind <text>                         create_reminder, once, a few seconds from now
     Lane <title>: <station>               create_tracker (campaign kind), the fact, then the lane's first state
+    Voyage <title>                        the same for a lane of three tracks that meet in a decision, with a setup after it
+    Map <title>: <lane> on <page>         add_component, that lane's stations across the page, then set_focus on it
 
 Any other prompt (a collect or assess session) does nothing and says so. A
 script is a list of tool calls; a later call may use the id the one before
@@ -115,6 +117,25 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
                 ("record_assessment", {"slug": slug, "reason": "Guy named the first station.", "evidence_ids": [PREVIOUS_ID],
                                        "state": {"stations": [{"id": slug_of(station), "label": station, "track": "", "state": "current"}]}})], \
             f"{title} is a lane."
+    if words and words[0].lower() == "voyage":
+        title = " ".join(words[1:])
+        slug = slug_of(title)
+        tracks = [{"caption": "Hull", "stations": [{"id": "sand", "label": "Sand it", "state": "passed", "date": sent_day}, {"id": "paint", "label": "Paint it", "state": "current"}]},
+                  {"caption": "Sails", "stations": [{"id": "sew", "label": "Sew them", "state": "current"},
+                                                    {"id": "route", "label": "Pick a route", "state": "decision", "rank": 2, "requires": ["paint", "pack"]},
+                                                    {"id": "setup", "label": "Set up", "state": "ahead", "rank": 3}]},
+                  {"caption": "Crew", "stations": [{"id": "pack", "label": "Pack food", "state": "ahead"}]}]
+        return [("create_tracker", {"slug": slug, "title": title, "kind": "campaign", "subject": {}, "brief": f"The {title} lane."}),
+                ("record_observation", {"slug": slug, "observed_at": sent_day, "source_url": "", "summary": prompt.strip()}),
+                ("record_assessment", {"slug": slug, "reason": "Guy named the stations.", "evidence_ids": [PREVIOUS_ID], "state": {"tracks": tracks}})], \
+            f"{title} is a lane."
+    if words and words[0].lower() == "map":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        lane, _, page = rest.partition(" on ")
+        return [("add_component", {"slug": slug_of(title), "page": slug_of(page), "type": "campaignmap", "title": title, "width": 4,
+                                   "config": {"campaign": slug_of(lane)},
+                                   "source": {"query": {"from": "trackers", "trackers": [slug_of(lane)], "columns": {"campaign": "state.tracks"}}}}),
+                ("set_focus", {"component": slug_of(title)})], f"{title} is on {page}."
     if words and words[0].lower() == "track" and "good below" in prompt.lower():
         ticker, line = words[1].strip(",").upper(), float(words[-1])
         return "create_tracker", {"slug": ticker.lower(), "title": ticker, "kind": "stock",
