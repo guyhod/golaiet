@@ -1,5 +1,6 @@
-"""The door other agents come in by: an MCP server over HTTP with two tools,
-send_message and read_messages. The token in the Authorization header says
+"""The door other agents come in by: an MCP server over HTTP with two tools
+for every agent, send_message and read_messages, and a third, show_screen, for
+the one that speaks for the admin. The token in the Authorization header says
 which agent is speaking; without one that is known, nothing is served, not
 even the list of tools.
 
@@ -10,7 +11,10 @@ the sign-in through the browser (chat/signin.py).
 
 It is not the tool server (agent/management/commands/mcp_tools.py). That one
 gives Golaiet's own sessions the database, over a pipe; this one gives another
-agent a conversation with Golaiet and nothing else.
+agent a conversation with Golaiet. show_screen is the one thing done here without
+one, because it needs no thinking and the admin is waiting at the screen. The
+tools of agent/tools.py take whoever calls them outside a session for the admin,
+so what is let through to them is checked here, on every call (_the_admins_agent).
 
 It runs no session and holds nothing between requests (stateless): a message
 becomes a row, and the scheduler answers it (chat/mcp_agents.py)."""
@@ -29,12 +33,15 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from agent import tools
+from core.models import Focus, Page
+
 from . import callers, mcp_agents, pairing, signin
 from .models import MCPAgent
 
 LONGEST_FORM = 4096
 
-INSTRUCTIONS = """Golaiet is a tracking agent: it follows subjects, countries and stocks for its admin and records what it finds. You talk with it in messages, in a conversation of your own that it remembers. send_message wakes it, and its answer takes from a few seconds to a few minutes. read_messages hands you every message that waits for you: its answers, and what it wrote to you on its own. Nothing calls you when it writes, so look from time to time. When you speak for the admin, ask it in the same way for what he wants done: to show him something on his dashboard (the screen changes by itself; say what he asked about, as exactly as he did), to move the dashboard to another of its screens or pages, to close what is shown there and return to the main screen, to track something new or change how it is tracked, to open a page on the dashboard and put on it, change or remove a component (a chart, a number, a list), and to set, change or delete a reminder."""
+INSTRUCTIONS = """Golaiet is a tracking agent: it follows subjects, countries and stocks for its admin and records what it finds. You talk with it in messages, in a conversation of your own that it remembers. send_message wakes it, and its answer takes from a few seconds to a few minutes. read_messages hands you every message that waits for you: its answers, and what it wrote to you on its own. Nothing calls you when it writes, so look from time to time. When you speak for the admin, ask it in the same way for what he wants done: to show him something on his dashboard (the screen changes by itself; say what he asked about, as exactly as he did), to track something new or change how it is tracked, to open a page on the dashboard and put on it, change or remove a component (a chart, a number, a list), and to set, change or delete a reminder. Two things you do yourself, at once, with show_screen and not with a message: move his dashboard to another of its screens or pages, and close what is shown there and return to the main screen. If you have no show_screen, you do not speak for the admin."""
 
 
 class Tokens(TokenVerifier):
@@ -73,6 +80,53 @@ def read_messages(again: int = 0) -> dict:
     messages have no answer yet: when it is not 0, come back in half a minute or so.
     again: also return the last so many that you already collected, for when an earlier result was lost."""
     return _on_a_fresh_connection(lambda: mcp_agents.collect(_speaking(), again))
+
+
+def _the_admins_agent() -> MCPAgent:
+    """The agent that is speaking, when it is the one that speaks for the admin. Read from its row on every call:
+    a permission that was taken back ends at once."""
+    agent = _speaking()
+    if not agent.speaks_for_admin:
+        raise ValueError("only the agent that speaks for the admin may do this")
+    return agent
+
+
+def show_screen(name: str = "") -> dict:
+    """Move the admin's dashboard, at once; every open one changes by itself. Use it when he asks to go to a screen
+    or a page, or to close what is open. name: one of the fixed screens (globe, stocks, news, life, list), or a page
+    that was added, by its slug or its title. Without a name it closes what is open and returns to the main screen.
+    Returns what is shown now and the names there are. To show one exact thing (a tracker, a finding, a chart), ask
+    Golaiet with send_message."""
+    try:
+        return _on_a_fresh_connection(_show_screen, name)
+    except ValueError as refusal:
+        raise ToolError(str(refusal)) from refusal
+
+
+def _show_screen(name: str) -> dict:
+    _the_admins_agent()
+    pages = list(Page.objects.values("slug", "title"))
+    wanted = " ".join(name.split()).casefold()
+    if wanted in ("", Focus.OVERVIEW):
+        shown = tools.set_focus()
+    elif wanted in Focus.SCREENS:
+        shown = tools.set_focus(screen=wanted)
+    else:
+        named = [page["slug"] for page in pages if page["slug"].casefold() == wanted] or [
+            page["slug"] for page in pages if page["title"].casefold() == wanted]
+        if len(named) != 1:
+            there_are = ", ".join([*Focus.SCREENS, *(f"{page['slug']} ({page['title']})" for page in pages)])
+            raise ValueError(f"{'more than one page is' if named else 'no screen or page is'} named {name!r}; there are: {there_are}")
+        shown = tools.set_focus(page=named[0])
+    return {"shown": shown["page"] or shown["view"], "screens": list(Focus.SCREENS), "pages": pages}
+
+
+class Door(MCPServer):
+    async def list_tools(self):
+        """Each agent is told only of the tools it may call. This is a courtesy: the check is in the tool."""
+        listed = await super().list_tools()
+        agent = await anyio.to_thread.run_sync(_on_a_fresh_connection, _speaking)
+        return [tool for tool in listed if tool.name != show_screen.__name__ or agent.speaks_for_admin]
 
 
 async def _form(request: Request) -> dict:
@@ -129,7 +183,7 @@ async def authorization_server(request: Request) -> JSONResponse:
 
 def app():
     """The ASGI application, at /mcp."""
-    server = MCPServer(
+    server = Door(
         "golaiet", instructions=INSTRUCTIONS, token_verifier=Tokens(),
         # With DOOR_URL set, a caller without a token is told where to sign in. Without it the package still
         # wants the name of an issuer before it checks tokens, and no sign-in is advertised.
@@ -138,6 +192,7 @@ def app():
                           resource_server_url=signin.resource() if settings.DOOR_URL else None, validate_token_resource=False))
     server.add_tool(send_message)
     server.add_tool(read_messages)
+    server.add_tool(show_screen)
     server.custom_route("/oauth/device_authorization", methods=["POST"])(_answers_a_form(device_authorization))
     server.custom_route("/oauth/token", methods=["POST"])(_answers_a_form(token))
     if settings.DOOR_URL:
