@@ -133,7 +133,7 @@ Three layers, and every push runs all three in GitHub Actions
 ```
 config/      settings, urls, wsgi
 core/        Tracker, Observation, Assessment, Alert, Page, Component, DashboardVersion, Focus, pages.py (the pages as the screen reads them), components/ (one module per component type, and series.py, what line and number share), query.py (the one query grammar: check, run, describe), source.py (a component's content: a query or written values), versions.py (the dashboard before each change, and the way back), kinds/ (one module per tracker kind: topic, country_risk, stock,
-             practice, campaign, journal), life.py (the life board, built from the rows on every read),
+             practice, roadmap, journal), life.py (the life board, built from the rows on every read),
              management/commands/import_life.py (the vault's board in, once; --check compares the two boards)
              standing.py (what this database is: the copy's mark and the scheduler's lock), backup.py (one dump, with its counts),
              restore.py (the statements on whole databases), management/commands/backup_db.py and pull_db.py (a dump in: a copy, or a takeover)
@@ -150,7 +150,7 @@ api/         django-ninja read-only API (health, trackers, the life board, alert
              dump.py (GET /api/dump: the whole database to a machine that holds the token; not part of the read-only API)
 dashboard/   Vite + React app with its own Dockerfile (node build → nginx) and nginx.conf;
              src/views/ is the view registry (feed, globe, price, journal), src/views/globe/ the MapLibre globe,
-             src/views/life/ the Life screen (view campaign_map; the main screen, also at /life),
+             src/views/life/ the Life screen (view roadmap; the main screen, also at /life),
              src/views/Page.tsx a page that was added, src/components/ (Frame.tsx, what every component has, and one file per type), src/chart.tsx the ECharts component every chart view shares, src/polled.ts the one way a screen reads the API;
              e2e/ the Playwright scenarios (playwright.config.ts)
 tests/       pytest-django; smoke/ (against a running stack), e2e/ (the fakes behind docker-compose.e2e.yml, and stack_check.py:
