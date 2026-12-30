@@ -120,7 +120,18 @@ test("a campaign's stations are drawn on a page, whole on a wall and scrolled in
   await page.setViewportSize(PHONE);
   await expect.poll(hidden).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  // A focus on one station marks it and brings it into sight inside the component; an unknown one is refused.
+  const setup = map.locator("svg g[aria-current]");
+  await expect(setup).toHaveCount(0);
+  await expect(map.locator("svg g", { hasText: "Set up" }).last()).not.toBeInViewport();
+  expect(await say("Point Island map at setup")).toBe("setup is on screen.");
+  await expect(setup).toHaveText(/Set up/);
+  await expect(setup).toBeInViewport({ ratio: 1 });
+  expect(await say("Point Island map at nowhere")).toContain("'nowhere' is not a station that this component shows now");
+  await expect(setup).toHaveText(/Set up/);
   await page.screenshot({ path: testInfo.outputPath("map-phone.png") });
+  expect(await say("Point Island map at paint")).toBe("paint is on screen.");
+  await expect(setup).toHaveText(/Paint it/);
   await map.locator("svg g").filter({ hasText: "Paint it" }).last().click();
   await expect(page.getByRole("dialog").getByRole("heading", { name: "Island" })).toBeVisible();
 });

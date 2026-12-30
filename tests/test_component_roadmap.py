@@ -1,4 +1,4 @@
-"""The campaignmap component: one invented campaign read from its rows, drawn as the Life screen's map takes it."""
+"""The roadmap component: one invented campaign read from its rows, drawn as the Life screen's map takes it."""
 import json
 
 import pytest
@@ -32,7 +32,7 @@ def source(trackers, **more) -> dict:
 
 def add(slug: str = "map", wanted="boat", held=None) -> dict:
     tools.add_page("board", "Board")
-    return tools.add_component(slug, "board", "campaignmap", "Map", config={"campaign": wanted}, source=held or source(["boat"]), width=4)
+    return tools.add_component(slug, "board", "roadmap", "Map", config={"campaign": wanted}, source=held or source(["boat"]), width=4)
 
 
 def drawn() -> dict:
@@ -95,8 +95,29 @@ def test_a_focus_marks_the_campaign_inside_the_component():
     campaign("boat"), campaign("garden")
     add()
     assert tools.set_focus(component="map", view_params={"tracker": "boat"})["view_params"] == {"tracker": "boat"}
-    with pytest.raises(ValueError, match="not among the rows"):
+    with pytest.raises(ValueError, match="'garden' is not a tracker that this component shows now; there is: boat"):
         tools.set_focus(component="map", view_params={"tracker": "garden"})
+
+
+@pytest.mark.django_db
+def test_a_focus_points_at_one_station_that_the_component_shows_now():
+    boat = campaign("boat")
+    campaign("garden", {"tracks": [{"stations": [{"id": "dig", "label": "Dig", "state": "current"}]}]})
+    add(held=source({"kind": "campaign"}))
+    shown = tools.set_focus(component="map", view_params={"station": "route"})
+    assert (shown["view"], shown["page"], shown["component"], shown["view_params"]) == ("page", "board", "map", {"station": "route"})
+    assert Client().get("/api/focus").json()["view_params"] == {"station": "route"}
+    assert tools.set_focus(component="map", view_params={"tracker": "boat", "station": "pack"}, enlarge=True)["view_params"] == {
+        "tracker": "boat", "station": "pack", "enlarge": True}
+    # A station of another campaign that the source holds is not drawn, and neither is a word that is no station.
+    for station in ("dig", "nowhere", 7, None, ["route"]):
+        with pytest.raises(ValueError, match="is not a station that this component shows now; there is: sand, paint, sew, route, setup, pack"):
+            tools.set_focus(component="map", view_params={"station": station})
+    with pytest.raises(ValueError, match="a focus takes tracker, station, not lens"):
+        tools.set_focus(component="map", view_params={"lens": "x"})
+    boat.delete()
+    with pytest.raises(ValueError, match="holds no campaign boat"):
+        tools.set_focus(component="map", view_params={"station": "route"})
 
 
 @pytest.mark.django_db

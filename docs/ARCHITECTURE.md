@@ -162,8 +162,9 @@ a focus can point at inside it, checks a config and prepares what the screen
 draws; `dashboard/src/components/<type>.tsx` only draws, inside the one frame
 that all share (`Frame.tsx`: title, size, the empty and the failed state, the
 mark and the scroll of a focus). Tests fail when the two lists differ. The
-types now are number, line, bars, levels, list, table, text and campaignmap
-(one campaign's stations, drawn by the Life screen's own map). A type names
+types now are number, line, bars, levels, list, table, text and roadmap
+(one campaign's stations; the map is `dashboard/src/stations/`, which the Life
+screen draws too, and a focus can point at one station). A type names
 the columns it needs and those it can take; a table takes any, and a text has
 its words in its config and no source.
 

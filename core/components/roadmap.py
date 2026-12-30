@@ -1,12 +1,14 @@
-"""`campaignmap`: one campaign's stations, drawn by the map of the Life screen."""
+"""`roadmap`: one campaign's stations, drawn by the map of the Life screen."""
 import json
+
+from core.kinds import campaign
 
 DESCRIPTION = ("a live map of one campaign's stations along their tracks, as the Life screen draws it: a station that requires "
                "several others has a line from each, solid when all are needed and dashed when one is enough")
 NEEDS = {"campaign": "the campaign whose current state is drawn: its stations by track (state.tracks of a trackers query)"}
 TAKES = {"burning": "whether the whole campaign is burning (state.burning)", "focus": "whether the whole campaign is in focus (state.focus)"}
 CONFIG = {"campaign": "the slug of the campaign to draw, one that the source holds; required"}
-FOCUS = ("tracker",)
+FOCUS = ("tracker", "station")
 
 
 def validate(config: dict, columns: list[str]) -> dict:
@@ -41,3 +43,9 @@ def draw(config: dict, result: dict) -> dict:
     cells = row["cells"]
     return {"lane": {"id": row["tracker"].slug, "title": row["tracker"].title, "tracks": _tracks(cells["campaign"]),
                      "burning": bool(cells.get("burning")), "focus": bool(cells.get("focus"))}}
+
+
+def inside(config: dict, result: dict) -> dict:
+    """What a focus can point at now: the campaign that is drawn, and the ids of its stations."""
+    lane = draw(config, result)["lane"]
+    return {"tracker": [lane["id"]] if lane else [], "station": [station["id"] for station in campaign.stations_of(lane or {})]}

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { Component } from "../api";
 import type { Track } from "../stations/types";
-import { CampaignmapBody } from "./campaignmap";
+import { RoadmapBody } from "./roadmap";
 
 const tracks: Track[] = [
   { caption: "Hull", stations: [{ id: "paint", label: "Paint it", state: "passed", date: "2031-03-04" }] },
@@ -17,10 +17,10 @@ const tracks: Track[] = [
 
 function drawn(given: Track[], pointed = {}): string {
   const component: Component = {
-    slug: "map", title: "Map", type: "campaignmap", width: 4, height: "auto", trackers: [{ slug: "boat", view: "campaign_map" }], empty: false,
+    slug: "map", title: "Map", type: "roadmap", width: 4, height: "auto", trackers: [{ slug: "boat", view: "campaign_map" }], empty: false,
     error: null, written_at: null, missing: [], more: false, data: { lane: { id: "boat", title: "Boat", tracks: given, burning: false, focus: false } },
   };
-  return renderToStaticMarkup(createElement(CampaignmapBody, { component, open: () => vi.fn(), pointed }));
+  return renderToStaticMarkup(createElement(RoadmapBody, { component, open: () => vi.fn(), pointed }));
 }
 const dashed = (html: string) => (html.match(/<path[^>]*stroke-dasharray/g) ?? []).length;
 
@@ -40,6 +40,20 @@ it("marks the campaign that a focus points at", () => {
   const mark = 'stroke-dasharray="3 3"';
   expect(drawn(tracks)).not.toContain(mark);
   expect(drawn(tracks, { tracker: "boat" })).toContain(mark);
+  expect(drawn(tracks, { tracker: "boat" })).not.toContain("aria-current");
+});
+
+it("marks the one station that a focus points at, and not the campaign", () => {
+  const html = drawn(tracks, { station: "route" });
+  expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+  expect(html.split('aria-current="true"')[1]).toMatch(/^[^>]*>.*?Pick a route/);
+  expect(html).not.toContain('stroke-dasharray="3 3"');
+  expect(drawn(tracks, { station: "gone" })).not.toContain("aria-current");
+});
+
+it("marks a station of a small row too", () => {
+  const gate: Track = { caption: "Gate", mini: true, stations: [{ id: "ask", label: "Ask the harbour", state: "ahead" }] };
+  expect(drawn([...tracks, gate], { station: "ask" })).toMatch(/<circle[^>]*aria-current="true"/);
 });
 
 it("says so when there are no stations", () => {

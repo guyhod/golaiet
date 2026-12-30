@@ -214,6 +214,8 @@ main:has(> .page) { overflow-y: auto; }
 .component .rows li[aria-current] { outline: 2px solid var(--text); outline-offset: 0.2rem; border-radius: 0.3rem; }
 .component .parts > * + *::before { content: "·"; margin-inline: 0.4rem; display: inline-block; }
 .component .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+/* A station of a map's small row that a focus points at; the others are ringed by the map itself. */
+.component circle[aria-current] { stroke: var(--text); stroke-width: 4; }
 /* A table wider than its component scrolls inside it. A journal's entries are the same table. */
 :is(.component, .journal) .table { overflow: auto; min-height: 0; }
 :is(.component, .journal) table { width: 100%; border-collapse: collapse; }

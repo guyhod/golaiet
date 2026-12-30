@@ -38,6 +38,7 @@ same thing every time.
     Remind <text>                         create_reminder, once, a few seconds from now
     Lane <title>: <station>               create_tracker (campaign kind), the fact, then the lane's first state
     Voyage <title>                        the same for a lane of three tracks that meet in a decision, with a setup after it
+    Point <component> at <station>        set_focus on that station inside the component
     Map <title>: <lane> on <page>         add_component, that lane's stations across the page, then set_focus on it
 
 Any other prompt (a collect or assess session) does nothing and says so. A
@@ -129,10 +130,13 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
                 ("record_observation", {"slug": slug, "observed_at": sent_day, "source_url": "", "summary": prompt.strip()}),
                 ("record_assessment", {"slug": slug, "reason": "Guy named the stations.", "evidence_ids": [PREVIOUS_ID], "state": {"tracks": tracks}})], \
             f"{title} is a lane."
+    if words and words[0].lower() == "point":
+        title, _, station = " ".join(words[1:]).rpartition(" at ")
+        return "set_focus", {"component": slug_of(title), "view_params": {"station": station}}, f"{station} is on screen."
     if words and words[0].lower() == "map":
         title, _, rest = " ".join(words[1:]).partition(": ")
         lane, _, page = rest.partition(" on ")
-        return [("add_component", {"slug": slug_of(title), "page": slug_of(page), "type": "campaignmap", "title": title, "width": 4,
+        return [("add_component", {"slug": slug_of(title), "page": slug_of(page), "type": "roadmap", "title": title, "width": 4,
                                    "config": {"campaign": slug_of(lane)},
                                    "source": {"query": {"from": "trackers", "trackers": [slug_of(lane)], "columns": {"campaign": "state.tracks"}}}}),
                 ("set_focus", {"component": slug_of(title)})], f"{title} is on {page}."

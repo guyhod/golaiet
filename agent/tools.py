@@ -452,7 +452,8 @@ def set_focus(slug: str | None = None, view_params: dict | None = None, note: st
     topic, a stock or a country, {"lens": name} one lens of a country (security, antisemitism...), {"station": id}
     one station of a campaign.
     component: this component of a page: the screen goes to its page, scrolls to it and marks it; enlarge true opens
-    it large over the page. In view_params the thing inside it, as list_component_types says its type takes.
+    it large over the page. In view_params the thing inside it, as list_component_types says its type takes
+    ({"station": id} one station of a roadmap component).
     page: this page of the dashboard, as list_pages names it.
     screen: one of the fixed screens: stocks, news, life, globe or list.
     None of them: close what is open and return to the main screen. note: one short line shown on screen with it, e.g. what the admin asked."""
