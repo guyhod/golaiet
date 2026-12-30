@@ -26,7 +26,7 @@ from agent.runner import AgentResult
 from chat import alerts, mcp_agents, telegram
 from chat.models import Conversation, Message, MCPAgent
 from core import standing
-from core.models import Alert, Tracker
+from core.models import Alert, Focus, Page, Tracker
 from scheduler.dispatcher import execute_job
 from scheduler.models import Job, JobRun
 
@@ -436,6 +436,41 @@ def test_two_agents_come_in_by_the_door_and_each_is_known_by_its_token(door, ses
     _, [collected, empty] = through(door, robot, ("read_messages", {}), ("read_messages", {}))
     assert said(nothing)["messages"] == [] == said(empty)["messages"]
     assert [message["text"] for message in said(collected)["messages"]] == ["Heard: Any news?"]
+
+
+def test_the_admins_agent_moves_the_dashboard_itself(door):
+    """No session is run: the call answers with what is shown."""
+    token = add("own", speaks_for_admin=True)
+    Page.objects.create(slug="morning", title="Every Morning")
+    for slug in ("one", "two"):
+        Page.objects.create(slug=slug, title="Twice")
+    listed, results = through(door, token, *(("show_screen", {"name": name}) for name in ("news", "every morning", "Morning", "Stocks")))
+    assert listed == {"send_message", "read_messages", "show_screen"}
+    assert [said(result)["shown"] for result in results] == ["news", "morning", "morning", "stocks"]
+    assert "life" in said(results[0])["screens"] and {"slug": "morning", "title": "Every Morning"} in said(results[0])["pages"]
+    assert Focus.current().view == "stocks"
+    _, [unknown, unclear] = through(door, token, ("show_screen", {"name": "weather"}), ("show_screen", {"name": "twice"}))
+    assert unknown.is_error and "news" in unknown.content[0].text and "morning (Every Morning)" in unknown.content[0].text
+    assert unclear.is_error and "more than one" in unclear.content[0].text
+    assert Focus.current().view == "stocks"
+    _, [closed] = through(door, token, ("show_screen", {}))
+    assert said(closed)["shown"] == Focus.current().view == Focus.OVERVIEW
+    assert not Message.objects.exists()
+
+
+def test_no_other_agent_moves_the_dashboard(door):
+    """Nor learns from the refusal what pages there are. A permission taken back ends with the next call."""
+    Page.objects.create(slug="morning", title="Every Morning")
+    robot, coder, own = add("robot"), add("coder"), add("own", speaks_for_admin=True)
+    MCPAgent.objects.filter(name="coder").update(writes_component_types=True)
+    through(door, own, ("show_screen", {"name": "news"}))
+    MCPAgent.objects.filter(name="own").update(speaks_for_admin=False)
+    for token in (robot, coder, own):
+        listed, results = through(door, token, *(("show_screen", {"name": name}) for name in ("life", "morning", "weather", "")))
+        assert listed == {"send_message", "read_messages"}
+        assert all(result.is_error and "only the agent that speaks for the admin" in result.content[0].text for result in results)
+        assert not any("Every Morning" in result.content[0].text for result in results)
+    assert Focus.current().view == "news"
 
 
 def test_the_door_serves_nothing_without_a_known_token(door):

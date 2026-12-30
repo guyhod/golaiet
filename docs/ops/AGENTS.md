@@ -16,7 +16,10 @@ read elsewhere as theirs. Alerts and the brief wait in `read_messages`, and
 nothing calls it when they arrive: it looks on a schedule. It can also ask
 Golaiet to show the admin something ("Show him the dollar chart on the
 dashboard"), to add or change trackers, and to open pages on the dashboard
-and put components on them: every open dashboard changes by itself.
+and put components on them: every open dashboard changes by itself. Moving
+between the dashboard's screens and closing what is open it does itself, with
+`show_screen` (section 3). An agent that was connected before a tool was added
+may have to read the list of tools again.
 
 Sections 1 to 4 are for an agent that makes web requests itself. A Claude app
 needs none of it: the admin adds `<door>/mcp` as a custom connector, logs in
@@ -81,13 +84,19 @@ an address, a log or a message.
 `POST <door>/mcp`, with `Authorization: Bearer <access_token>` and
 `Accept: application/json, text/event-stream`. It is an MCP server over
 streamable HTTP, without a session: `initialize`, `tools/list` and
-`tools/call`. Two tools:
+`tools/call`. Two tools, and a third for the agent with full access:
 
 - `send_message(text)` returns `message_id` and `golaiet_is_running`. It does
   not wait for the answer.
 - `read_messages(again=0)` returns the messages that wait, each once, with
   `answers_message_id`, and `still_being_answered`. An answer takes from
   seconds to minutes: look again every half minute or so.
+- `show_screen(name="")`, only for the agent that speaks for the admin; any
+  other is refused and does not see it in `tools/list`. It moves the dashboard
+  at once: to a fixed screen, to a page by its slug or title, or, without a
+  name, back to the main screen with what was open closed. It returns what is
+  shown and the names there are. One exact thing (a chart, a finding) is still
+  asked for with `send_message`.
 
 ## 4. Renew
 

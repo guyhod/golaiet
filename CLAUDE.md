@@ -44,6 +44,8 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   `speaks_for_admin`. What another agent's session may reach is decided in
   `agent/flows/mcp_agent_reply.py` and in `_trackers()` of `agent/tools.py`,
   never by the prompt alone. A tool that reads trackers goes through `_trackers()`.
+  Outside a session those functions take the caller for the admin, so a tool of the
+  door (`chat/door.py`) that calls one asks `_the_admins_agent()` first.
 - **A component type is two files of one name**, `core/components/<type>.py`
   and `dashboard/src/components/<type>.tsx`: the first checks and prepares, the
   second only draws, inside `Frame.tsx`. A component is a row and never code:

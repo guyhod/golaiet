@@ -124,7 +124,10 @@ def check_the_screen(token: str) -> None:
     assert Focus.current().view == "stocks"
     assert answer_to(token, "Show everything") == "Showing everything."
     assert Focus.current().view == "overview"
-    print("mcp_agents: the agent that speaks for the admin moved the dashboard")
+    began = time.monotonic()
+    assert call(token, "show_screen", name="news")["shown"] == Focus.current().view == "news"
+    assert call(token, "show_screen")["shown"] == Focus.current().view == "overview"
+    print(f"mcp_agents: the agent that speaks for the admin moved the dashboard, and twice by itself in {time.monotonic() - began:.1f} s")
 
 
 def check_the_admins_agent() -> None:
