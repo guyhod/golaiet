@@ -28,6 +28,10 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   disables `--mcp-config` servers; bare strips the web tools. Sessions are
   kept clean by `CLAUDE_CONFIG_DIR` and `--tools` instead (see
   `agent/runner.py`).
+- **A flow talks in a conversation only through `agent/session.py`.** A resumed
+  session keeps the prompt and the tool definitions it was opened with; `talk`
+  opens a new one when they changed. Trying a changed prompt or tool in a fresh
+  session shows nothing about the live conversations.
 - **The tool server never prints.** `manage.py mcp_tools` owns stdout for
   the protocol; logging goes to stderr.
 - **A prompt never repeats a value that lives in the data.** Tracker lists,
@@ -137,7 +141,7 @@ scheduler/   Job, JobRun, jobs.py (rows→APScheduler), dispatcher.py, run_sched
 chat/        Conversation, Message, telegram.py (send + getUpdates), poller.py, alerts.py (delivery),
              door.py (the MCP server other agents reach at /mcp), pairing.py (letting one in by a code the admin approves), signin.py (or by a sign-in through the browser), login.py (the limit on failed logins), callers.py (whose request it is), coding_agent.py (asking for a component type or another change to the code) and mcp_agents.py (their tokens, messages and the listener that answers),
              management/commands/agent_door.py and add_mcp_agent.py
-agent/       runner.py (CLI subprocess), tools.py (the functions), prompts.py,
+agent/       runner.py (CLI subprocess), session.py (a conversation's session: resumed, or opened again when the prompt or a tool changed), tools.py (the functions), prompts.py,
              management/commands/mcp_tools.py (the tool server), flows/{reply,mcp_agent_reply,collect,assess,research,brief}.py,
              management/commands/replay.py (recorded messages through the reply flow, on a scratch database)
 api/         django-ninja read-only API (health, trackers, the life board, alerts, focus + its SSE stream)

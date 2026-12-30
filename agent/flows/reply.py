@@ -10,6 +10,7 @@ from chat.models import Message
 from agent.flows import conversation_turn, outcome
 from agent.prompts import REPLY_SYSTEM_PROMPT as SYSTEM_PROMPT
 from agent.runner import ClaudeRunner
+from agent.session import talk
 
 log = logging.getLogger(__name__)
 
@@ -41,14 +42,9 @@ def run(job, run, *, message_id: int) -> dict:
 
     with conversation_turn(conversation):
         conversation.refresh_from_db()
-        result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
-            prompt(message), system_prompt=SYSTEM_PROMPT, allowed_tools=ALLOWED_TOOLS, tools=TOOLS,
-            resume=conversation.session_id or None,
-            env={"GOLAIET_JOB_RUN_ID": run.pk, "GOLAIET_MESSAGE_ID": message.pk},
-        )
-        if result.session_id:
-            conversation.session_id = result.session_id
-            conversation.save(update_fields=["session_id"])
+        result = talk(ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL), conversation, prompt(message), before=message,
+                      system_prompt=SYSTEM_PROMPT, allowed_tools=ALLOWED_TOOLS, tools=TOOLS,
+                      env={"GOLAIET_JOB_RUN_ID": run.pk, "GOLAIET_MESSAGE_ID": message.pk})
 
     report = outcome(result, "")
     reply_text = FAILURE_REPLY.format(reason=result.text[:300]) if report["failed"] else result.text

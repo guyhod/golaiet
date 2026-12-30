@@ -278,7 +278,9 @@ def test_a_notice_that_the_brief_failed_is_not_a_brief_and_a_switch_off_starts_t
         execute_job(job)
         mcp_agents.collect(secretary)
         a_week_passes()
-    assert "No brief was delivered before this one" in prompts[1] and "brief failed" not in prompts[1]
+    # The notice is among the messages a new session is told of, and not where the previous brief stands.
+    asked = prompts[1][prompts[1].index("[Scheduled: the Friday brief"):]
+    assert "No brief was delivered before this one" in asked and "brief failed" not in asked
     execute_job(job)
     job.refresh_from_db()
     assert not job.enabled and Message.objects.filter(text=brief.SWITCHED_OFF, read_at__isnull=True).exists()

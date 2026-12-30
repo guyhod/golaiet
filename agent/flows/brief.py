@@ -34,6 +34,7 @@ from django.utils import timezone
 from agent.flows import conversation_turn, outcome
 from agent.prompts import ADMIN_AGENT_SYSTEM_PROMPT, REPLY_SYSTEM_PROMPT
 from agent.runner import ClaudeRunner
+from agent.session import talk
 from chat import mcp_agents, telegram
 from chat.models import Conversation, Message, MCPAgent
 from core import kinds, life
@@ -127,13 +128,9 @@ def run(job, run) -> dict:
     previous = recent[0] if recent else None
     with conversation_turn(conversation):
         conversation.refresh_from_db()
-        result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
-            prompt(life.today(), previous), system_prompt=ADMIN_AGENT_SYSTEM_PROMPT if agent else REPLY_SYSTEM_PROMPT,
-            allowed_tools=ALLOWED_TOOLS, tools=TOOLS, resume=conversation.session_id or None,
-            env={"GOLAIET_JOB_RUN_ID": run.pk})
-        if result.session_id:
-            conversation.session_id = result.session_id
-            conversation.save(update_fields=["session_id"])
+        result = talk(ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL), conversation, prompt(life.today(), previous),
+                      system_prompt=ADMIN_AGENT_SYSTEM_PROMPT if agent else REPLY_SYSTEM_PROMPT,
+                      allowed_tools=ALLOWED_TOOLS, tools=TOOLS, env={"GOLAIET_JOB_RUN_ID": run.pk})
     report = outcome(result, "")
     if report["failed"]:
         return report

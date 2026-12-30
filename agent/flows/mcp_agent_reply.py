@@ -17,6 +17,7 @@ from django.utils import timezone
 from agent.flows import conversation_turn, outcome, reply
 from agent.prompts import ADMIN_AGENT_SYSTEM_PROMPT, CODING_AGENT_SYSTEM_PROMPT, MCP_AGENT_REPLY_SYSTEM_PROMPT
 from agent.runner import ClaudeRunner
+from agent.session import talk
 from chat import alerts, mcp_agents
 from chat.models import Conversation, MCPAgent, Message
 
@@ -59,13 +60,10 @@ def run(job, run, *, message_id: int) -> dict:
     message.save(update_fields=["job_run", "read_at"])
 
     with conversation_turn(conversation):
-        conversation.refresh_from_db(fields=["session_id"])   # the brief may have moved it while this waited
-        result = ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL).run(
-            prompt(message), **session_of(conversation.mcp_agent), resume=conversation.session_id or None,
-            env={"GOLAIET_JOB_RUN_ID": run.pk, "GOLAIET_MESSAGE_ID": message.pk})
-        if result.session_id:
-            conversation.session_id = result.session_id
-            conversation.save(update_fields=["session_id"])
+        # The brief may have moved the session while this waited.
+        conversation.refresh_from_db(fields=["session_id", "session_made_with", "remembered_from"])
+        result = talk(ClaudeRunner(model=settings.CLAUDE_REPLY_MODEL), conversation, prompt(message), before=message,
+                      **session_of(conversation.mcp_agent), env={"GOLAIET_JOB_RUN_ID": run.pk, "GOLAIET_MESSAGE_ID": message.pk})
 
     report = outcome(result, "")
     text = FAILURE_REPLY.format(reason=result.text[:300]) if report["failed"] else result.text
