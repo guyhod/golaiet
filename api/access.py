@@ -21,7 +21,8 @@ def signed_in(request) -> bool:
         return False
     if not _may_read(request.user):
         raise HttpError(403, "This user may not view trackers. The permission is given in the admin site.")
-    # Written once a day, which moves the session's end: a screen in daily use is never asked to sign in again.
+    # A login lasts SESSION_COOKIE_AGE (30 days) from the last time its session was saved. Saving it on the first read
+    # of each day starts the 30 days again, so a screen in use is never asked to sign in again.
     today = timezone.localdate().isoformat()
     if request.session.get(RENEWED_ON) != today:
         request.session[RENEWED_ON] = today
@@ -30,6 +31,8 @@ def signed_in(request) -> bool:
 
 def still_signed_in(request) -> bool:
     """The same, looked up again: for the stream, which stays open long after its request was checked."""
-    now = HttpRequest()
-    now.session = type(request.session)(request.session.session_key)
-    return SESSION_KEY in now.session and _may_read(get_user(now))
+    # The stream's own request keeps the user as he was when it connected. Django reads a user from a request,
+    # so an empty one with the same session makes it read the session and the user from the database again.
+    fresh_request = HttpRequest()
+    fresh_request.session = type(request.session)(request.session.session_key)
+    return SESSION_KEY in fresh_request.session and _may_read(get_user(fresh_request))
