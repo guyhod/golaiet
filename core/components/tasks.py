@@ -1,12 +1,19 @@
-"""`tasks`: things to do, the open ones first by the day they are due, and under them what was done."""
+"""`tasks`: things to do, the open ones first by the day they are due, and under them what was done.
+
+The one type that a click can change something through: `tick` puts an entry in the place of a task's, as
+the agent does when he says that it is done."""
+from django.db import transaction
 from django.utils import timezone
 
+from core import source as sources
 from core.components import series
+from core.kinds import journal
+from core.models import Component, Observation, Tracker
 
 DESCRIPTION = ("a task list: the open tasks with the nearest due day on top, one that is late marked, and under them "
                "the ones that were done, ticked and struck through")
 WHEN = ("things to do that stand each on its own: a to-do list, a shopping list, errands; they are the entries of a journal, and he ticks "
-        "one by telling you. Steps that come one after another are a roadmap, and a text to send him at an hour is a reminder")
+        "one on the screen or by telling you. Steps that come one after another are a roadmap, and a text to send him at an hour is a reminder")
 EXAMPLE = {"config": {}, "source": {"query": {
     "from": "observations", "trackers": ["<tasks journal>"], "columns": {"task": "payload.task", "done": "payload.done", "due": "payload.due"},
     "order": ["done", "due"], "limit": 200}}}
@@ -38,3 +45,38 @@ def draw(config: dict, result: dict) -> dict:
     todo = sorted((task for task in tasks if not task["done"]), key=lambda task: (task["due"] is None, task["due"].timestamp() if task["due"] else 0))
     done = sorted((task for task in tasks if task["done"]), key=lambda task: task["due"].timestamp() if task["due"] else 0, reverse=True)
     return {"open": todo, "done": done[:config["done_shown"]], "done_in_all": len(done)}
+
+
+class Changed(ValueError):
+    """The task is not what the screen showed: it was changed or taken off meanwhile."""
+
+
+def _done_field(component: Component) -> str:
+    """The journal's field that the column done shows, which is what a tick writes."""
+    query = component.source.get("query") if component.type == "tasks" else None
+    column = next((column for column in query["columns"] if column["name"] == "done"), None) if query else None
+    holder, _, name = column["field"].partition(".") if column else ("", "", "")
+    if holder != "payload" or query.get("group"):
+        raise ValueError(f"nothing can be ticked in {component.title}: it is not a list of a journal's entries")
+    return name
+
+
+def tick(component: Component, task: int, done: bool) -> Observation:
+    """The task, marked as done or as open again: a new entry of its journal in the place of the one shown, with
+    the same words and the same day. Only a task that this component shows. Returns the entry that counts now."""
+    name = _done_field(component)
+    shown = {row["id"]: row["tracker"] for row in sources.read(component.source)["rows"]}
+    if task not in shown:
+        raise Changed("this task was changed meanwhile")
+    with transaction.atomic():
+        # Two clicks on one task, from two screens: the second waits here, and then finds the entry replaced.
+        tracker = Tracker.objects.select_for_update().get(slug=shown[task])
+        entry = tracker.observations.counted().filter(pk=task).first()
+        if entry is None:
+            raise Changed("this task was changed meanwhile")
+        if tracker.kind != "journal":
+            raise ValueError(f"{tracker.title} is not a journal, so its rows cannot be ticked")
+        if entry.payload.get(name, False) is done:
+            return entry
+        payload = journal.entry(tracker, {journal.REPLACES: task, name: done})
+        return Observation.objects.create(tracker=tracker, observed_at=entry.observed_at, summary=entry.summary, payload=payload)

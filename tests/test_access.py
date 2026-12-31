@@ -26,10 +26,11 @@ def browser_of(someone) -> Client:
 
 
 def test_a_stranger_reads_nothing_but_the_health(tracker):
-    paths = [f"/api{path}".replace("{slug}", tracker.slug) for path in api_module.api.get_openapi_schema(path_prefix="")["paths"]]
-    assert len(paths) > 8
-    for path in paths:
-        assert Client().get(path).status_code == (200 if path in OPEN else 401), path
+    routes = [(method, f"/api{path}".replace("{slug}", tracker.slug).replace("{task}", "1"))
+              for path, methods in api_module.api.get_openapi_schema(path_prefix="")["paths"].items() for method in methods]
+    assert len(routes) > 8
+    for method, path in routes:
+        assert getattr(Client(), method)(path).status_code == (200 if path in OPEN else 401), (method, path)
 
 
 def test_a_user_of_the_admin_site_who_may_view_trackers_reads(tracker):

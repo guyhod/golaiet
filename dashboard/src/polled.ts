@@ -11,7 +11,12 @@ const reads = new Set<() => void>();
 export function dataStamped(stamp: string): void {
   const changed = seen !== null && seen !== stamp;
   seen = stamp;
-  if (changed) reads.forEach((read) => read());
+  if (changed) readAgain();
+}
+
+/** Read everything that is shown now: after a change made on the screen itself. */
+export function readAgain(): void {
+  reads.forEach((read) => read());
 }
 
 /** Call `read` on every new stamp, until the returned function is called. */

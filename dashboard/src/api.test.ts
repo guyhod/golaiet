@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatWhen, getJson, hostOf, linkOf } from "./api";
+import { csrfToken, formatWhen, getJson, hostOf, linkOf } from "./api";
 
 describe("getJson", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -46,5 +46,12 @@ describe("linkOf", () => {
   it("follows an https address and no other", () => {
     expect(linkOf("https://news.example/a")).toBe("https://news.example/a");
     for (const url of ["http://news.example/a", "javascript:alert(1)", "data:text/html,x", "news.example/a", ""]) expect(linkOf(url)).toBeNull();
+  });
+});
+
+describe("csrfToken", () => {
+  it("is found among the cookies, and is empty when there is none", () => {
+    expect(csrfToken("a=1; csrftoken=abc123; b=2")).toBe("abc123");
+    expect(csrfToken("notcsrftoken=x")).toBe("");
   });
 });
