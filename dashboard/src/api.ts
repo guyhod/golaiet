@@ -99,8 +99,18 @@ export type Health = {
   trackers: number;
 };
 
+/** The admin site's login page, which returns to `from` after it. */
+export const loginPath = (from: string): string => `/admin/login/?next=${encodeURIComponent(from)}`;
+
+/** Read one endpoint. Nobody is signed in (401): the browser leaves for the login, and the read never answers,
+ *  so that no error is drawn on the way out. */
 export async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path, { headers: { Accept: "application/json" } });
+  if (response.status === 401) {
+    window.location.assign(loginPath(window.location.pathname + window.location.search));
+    return new Promise<T>(() => {});
+  }
+  if (response.status === 403) throw new Error("this user may not view trackers; the permission is given in the admin site");
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return response.json() as Promise<T>;
 }

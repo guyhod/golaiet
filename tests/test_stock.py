@@ -3,7 +3,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.core.management import call_command
-from django.test import Client
 from django.utils import timezone
 
 from agent import tools
@@ -13,6 +12,8 @@ from core.models import Tracker
 from scheduler.dispatcher import execute_job
 from scheduler.models import Job
 from scheduler.scripts import prices
+
+from .signed_in import signed_in
 
 
 @pytest.fixture
@@ -136,7 +137,7 @@ def test_prices_endpoint_and_sourced_detail_separate_ticks_from_news(ceg, tickin
     tick, _ = ticking
     tick(168.4)
     tools.record_observation("ceg", "2026-10-09", "https://news.example/ceg", "CEG signed a 20-year PPA.", None)
-    client = Client()
+    client = signed_in()
     assert [point["price"] for point in client.get("/api/trackers/ceg/prices").json()] == [168.4]
     news = client.get("/api/trackers/ceg?sourced=true").json()["recent_observations"]
     assert [item["source_url"] for item in news] == ["https://news.example/ceg"]

@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.test import Client
 from django.utils import timezone
 
 from agent import tools
@@ -18,6 +17,8 @@ from core import components
 from core import source as sources
 from core.admin import ComponentForm
 from core.models import Assessment, Component, Focus, Observation, Page, Tracker
+
+from .signed_in import signed_in
 
 PAGE = "https://rates.example/today"
 
@@ -39,7 +40,7 @@ def read(tracker: Tracker, value: float, days_ago: float = 0, field="figure") ->
 
 def board() -> list[dict]:
     """The components of the page named board, as the screen reads them."""
-    return next(page["components"] for page in Client().get("/api/pages").json() if page["slug"] == "board")
+    return next(page["components"] for page in signed_in().get("/api/pages").json() if page["slug"] == "board")
 
 
 def numbers(trackers: list[str], field="reading", **more) -> dict:
@@ -106,12 +107,12 @@ def test_the_collector_is_asked_for_the_reading_only_where_there_is_one():
 @pytest.mark.django_db
 def test_a_page_is_opened_renamed_moved_and_removed(monkeypatch):
     monkeypatch.setenv("GOLAIET_MESSAGE_ID", "")
-    assert Client().get("/api/pages").json() == []
+    assert signed_in().get("/api/pages").json() == []
     for slug in ("market", "world", "home"):
         tools.add_page(slug, slug.title())
     assert tools.add_page("first", "First", position=1)["position"] == 1
     assert tools.update_page("home", title="Home now", position=2)["title"] == "Home now"
-    assert [(page["slug"], page["title"]) for page in Client().get("/api/pages").json()] == [
+    assert [(page["slug"], page["title"]) for page in signed_in().get("/api/pages").json()] == [
         ("first", "First"), ("home", "Home now"), ("market", "Market"), ("world", "World")]
     assert [page["position"] for page in tools.list_pages()] == [1, 2, 3, 4]
     assert tools.remove_page("world")["removed"]["slug"] == "world"
@@ -268,14 +269,14 @@ def test_the_screen_is_moved_to_a_page_and_to_one_component_on_it():
     assert (shown["view"], shown["page"], shown["component"], shown["view_params"]) == ("page", "market", None, {})
     shown = tools.set_focus(component="w", enlarge=True, note="what he asked")
     assert (shown["view"], shown["page"], shown["component"], shown["view_params"]) == ("page", "market", "w", {"enlarge": True})
-    assert Client().get("/api/focus").json() == {**shown, "set_at": Focus.current().set_at.isoformat()}
+    assert signed_in().get("/api/focus").json() == {**shown, "set_at": Focus.current().set_at.isoformat()}
     # A component that was moved since is found on the page it is on now, and one that was removed leaves the overview's nothing.
     tools.add_page("world", "World"), tools.update_component("w", page="world")
-    assert Client().get("/api/focus").json()["page"] == "world"
+    assert signed_in().get("/api/focus").json()["page"] == "world"
     item = Observation.objects.create(tracker=rate, observed_at=timezone.now(), source_url="https://n.example/1", summary="News.")
     assert tools.set_focus(component="w", view_params={"observation": item.pk})["view_params"] == {"observation": item.pk}
     tools.remove_component("w")
-    gone = Client().get("/api/focus").json()
+    gone = signed_in().get("/api/focus").json()
     assert (gone["component"], gone["page"], gone["tracker"]) == (None, None, None)
     assert tools.set_focus(screen="stocks")["view"] == "stocks" and tools.set_focus()["view"] == "overview"
 
@@ -290,9 +291,9 @@ def test_a_focus_points_at_one_thing_inside_a_view():
     assert tools.set_focus("rate", {"observation": old.pk})["view_params"] == {"observation": old.pk}
     assert tools.set_focus("isr", {"lens": "security"})["view"] == "globe"
     # The one pointed at is returned however old it is.
-    detail = Client().get(f"/api/trackers/rate?limit=1&including={old.pk}").json()
+    detail = signed_in().get(f"/api/trackers/rate?limit=1&including={old.pk}").json()
     assert [row["id"] for row in detail["recent_observations"]][1:] == [old.pk]
-    assert len(Client().get(f"/api/trackers/other?including={old.pk}").json()["recent_observations"]) == 0
+    assert len(signed_in().get(f"/api/trackers/other?including={old.pk}").json()["recent_observations"]) == 0
 
     before = Focus.current().set_at
     for arguments, refusal in (
@@ -464,7 +465,7 @@ def test_the_widgets_of_before_come_through_the_migrations_as_components_that_dr
     Assessment.objects.create(tracker=rate, state={"level": "watch", "score": 40}, reason="r")
     Assessment.objects.create(tracker=isr, state={"level": "hot", "peace_score": 20}, reason="r")
 
-    assert [page["title"] for page in Client().get("/api/pages").json()] == ["Board"]
+    assert [page["title"] for page in signed_in().get("/api/pages").json()] == ["Board"]
     drawn = {component["slug"]: component for component in board()}
     assert list(drawn) == ["now", "rates", "ticks", "scores", "levels", "news"] and not any(each["error"] for each in drawn.values())
     assert [(slug, each["type"], each["width"]) for slug, each in drawn.items()][:2] == [("now", "number", 1), ("rates", "line", 2)]
@@ -479,7 +480,7 @@ def test_the_widgets_of_before_come_through_the_migrations_as_components_that_dr
     for component in Component.objects.all():   # what the migration wrote is what the check of today would store
         source = sources.check(sources.written(component.source), Tracker.objects.all())
         assert components.validate(component.type, component.config, source, Tracker.objects.all()) == (component.config, component.source)
-    focus = Client().get("/api/focus").json()
+    focus = signed_in().get("/api/focus").json()
     assert (focus["view"], focus["component"], focus["page"], focus["view_params"], focus["note"]) == ("page", "rates", "board", {}, "the rates")
     assert Focus.current().set_at == pointed_at   # an open dashboard is not moved by the migration
 

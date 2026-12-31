@@ -89,7 +89,7 @@ services:
     container_name: golaiet-door
     command: python manage.py agent_door --host 0.0.0.0
     # A port of its own and not a path of the dashboard's: its public name then leads to the door and to
-    # nothing else, while the dashboard, which has no login, keeps its lock in front.
+    # nothing else, and never to the dashboard or the admin's login.
     ports:
       - "127.0.0.1:8004:8004"
 

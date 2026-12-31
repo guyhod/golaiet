@@ -21,6 +21,8 @@ from chat.models import Conversation, Message
 from core.models import Observation, Tracker
 from scheduler.models import Job, JobRun
 
+from .signed_in import signed_in
+
 SENT = 1930717320   # 2031-03-08 06:22 UTC, 08:22 in Jerusalem
 
 
@@ -122,7 +124,7 @@ def test_a_lane_the_map_has_no_room_for_says_so_when_its_stations_arrive(db):
         assert drawn is (number < 9), f"lane {number}"
 
 
-def test_a_null_in_a_life_subject_is_a_field_left_out_and_the_board_still_answers(db, client):
+def test_a_null_in_a_life_subject_is_a_field_left_out_and_the_board_still_answers(db):
     tools.create_tracker("stretch", "Stretching", "practice", {"color": "red", "started": "2031-03-01", "rank": 1}, "Ten minutes.")
     made = tools.create_tracker("walk", "Walking", "practice", {"color": "red", "started": "2031-03-01", "rank": None,
                                                                 "note": None}, "Any walk.")
@@ -130,10 +132,10 @@ def test_a_null_in_a_life_subject_is_a_field_left_out_and_the_board_still_answer
     assert tools.create_tracker("garden", "Garden", "roadmap", {"rank": None, "layout": None}, "Bed by bed.")["subject"] == {}
     # A row stored before nulls were dropped still sorts.
     Tracker.objects.filter(slug="walk").update(subject={"color": "red", "started": "2031-03-01", "rank": None})
-    board = client.get("/api/life")
+    board = signed_in().get("/api/life")
     assert board.status_code == 200 and [tile["id"] for tile in board.json()["pulse"]] == ["stretch", "walk"]
     Tracker.objects.filter(slug="stretch").update(subject={"color": "red", "started": "2031-03-01", "rank": "first"})
-    assert client.get("/api/life").status_code == 200, "a rank that is not a number is a rank that is missing"
+    assert signed_in().get("/api/life").status_code == 200, "a rank that is not a number is a rank that is missing"
     for subject in (["rank"], "file"):
         with pytest.raises(ValueError, match="subject must be an object"):
             tools.create_tracker("pond", "Pond", "roadmap", subject, "Dig it.")

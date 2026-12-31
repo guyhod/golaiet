@@ -6,7 +6,6 @@ import json
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import Client
 
 from agent import tools
 from core import life
@@ -14,6 +13,8 @@ from core.kinds import practice, roadmap
 from core.management.commands import import_life
 from core.models import Tracker
 from scheduler.models import Job, JobRun
+
+from .signed_in import signed_in
 
 DAY = datetime.date(2031, 3, 10)
 
@@ -268,7 +269,7 @@ def test_a_lane_that_was_accepted_can_always_be_drawn(db):
     for bad in ({"stations": [{"id": "fence", "rank": "2"}]}, {"focus_rank": "1"}, {"next": {"text": "Buy lime", "hot": "no"}}):
         with pytest.raises(ValueError):
             tools.record_assessment("garden", bad, "A slip.", [said["id"]])
-    assert Client().get("/api/life").status_code == 200
+    assert signed_in().get("/api/life").status_code == 200
     drawn = life.board(DAY)
     assert drawn["lanes"][0]["_meta"] == "1 / 3 · by Apr 1" and drawn["burning"][0]["since"] == "Mar 1"
     tools.record_assessment("garden", {"burning": None, "burning_why": None, "focus": None, "focus_why": None},
@@ -470,9 +471,9 @@ def test_the_import_never_takes_another_trackers_slug(db, vault):
 
 def test_the_api_serves_the_board_and_lists_the_new_kinds(imported, monkeypatch):
     monkeypatch.setattr(life, "today", lambda: DAY)
-    board = Client().get("/api/life").json()
+    board = signed_in().get("/api/life").json()
     assert board["today"] == "2031-03-10" and board == json.loads(json.dumps(life.board(DAY)))
-    listed = {row["slug"]: row for row in Client().get("/api/trackers").json()}
+    listed = {row["slug"]: row for row in signed_in().get("/api/trackers").json()}
     assert listed["garden"]["level"] == "focus" and listed["stretch"]["level"] is None
 
 

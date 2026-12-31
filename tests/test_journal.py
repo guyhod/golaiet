@@ -4,13 +4,14 @@ import json
 from datetime import timedelta
 
 import pytest
-from django.test import Client
 from django.utils import timezone
 
 from agent import tools
 from chat.models import Conversation, MCPAgent, Message
 from core.admin import TrackerForm
 from core.models import Observation, Tracker
+
+from .signed_in import signed_in
 
 HOURS = {"name": "hours", "type": "number", "label": "שעות", "unit": "h", "min": 0, "max": 24, "required": True}
 QUALITY = {"name": "quality", "type": "number", "min": 1, "max": 5}
@@ -179,10 +180,10 @@ def test_a_component_draws_a_journal_and_says_so_when_the_field_is_gone():
     tools.add_page("night", "Night")
     source = {"query": {"from": "observations", "trackers": ["sleep"], "columns": {"at": "observed_at", "value": "payload.hours"}}}
     assert tools.add_component("hours", "night", "line", "Hours", {"unit": "h"}, source)["has_data"]
-    drawn = Client().get("/api/pages").json()[0]["components"][0]
+    drawn = signed_in().get("/api/pages").json()[0]["components"][0]
     assert [point["value"] for point in drawn["data"]["series"][0]["points"]] == [6, 8]
     Tracker.objects.get(slug="sleep").delete()
-    drawn = Client().get("/api/pages").json()[0]["components"][0]
+    drawn = signed_in().get("/api/pages").json()[0]["components"][0]
     assert drawn["error"] == "no tracker of this query has payload.hours any more"
 
 
@@ -190,7 +191,7 @@ def test_the_screen_reads_a_journal_without_what_was_taken_back():
     journal("sleep", SLEEP)
     wrong = tell("sleep", {"hours": 20})
     right = tell("sleep", {"replaces": wrong["id"], "hours": 7})
-    detail = Client().get("/api/trackers/sleep").json()
+    detail = signed_in().get("/api/trackers/sleep").json()
     assert detail["observations"] == 1 and [each["id"] for each in detail["recent_observations"]] == [right["id"]]
     focus = tools.set_focus("sleep", {"observation": right["id"]})
     assert focus["view"] == "journal"

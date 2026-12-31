@@ -2,12 +2,13 @@
 import json
 
 import pytest
-from django.test import Client
 from django.utils import timezone
 
 from agent import tools
 from chat.models import Conversation, MCPAgent, Message
 from core.models import Assessment, Component, Tracker
+
+from .signed_in import signed_in
 
 STATE = {"tracks": [
     {"caption": "Hull", "stations": [{"id": "sand", "label": "Sand the hull", "state": "passed", "date": "2031-03-02"},
@@ -36,7 +37,7 @@ def add(slug: str = "map", wanted="boat", held=None) -> dict:
 
 
 def drawn() -> dict:
-    return Client().get("/api/pages").json()[0]["components"][0]
+    return signed_in().get("/api/pages").json()[0]["components"][0]
 
 
 @pytest.mark.django_db
@@ -106,7 +107,7 @@ def test_a_focus_points_at_one_station_that_the_component_shows_now():
     add(held=source({"kind": "roadmap"}))
     shown = tools.set_focus(component="map", view_params={"station": "route"})
     assert (shown["view"], shown["page"], shown["component"], shown["view_params"]) == ("page", "board", "map", {"station": "route"})
-    assert Client().get("/api/focus").json()["view_params"] == {"station": "route"}
+    assert signed_in().get("/api/focus").json()["view_params"] == {"station": "route"}
     assert tools.set_focus(component="map", view_params={"tracker": "boat", "station": "pack"}, enlarge=True)["view_params"] == {
         "tracker": "boat", "station": "pack", "enlarge": True}
     # A station of another roadmap that the source holds is not drawn, and neither is a word that is no station.

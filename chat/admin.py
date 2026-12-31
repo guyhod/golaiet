@@ -12,6 +12,7 @@ from . import login, mcp_agents, pairing, signin
 from .models import ComponentTypeRequest, Conversation, Message, MCPAgent
 
 admin.site.login_form = login.AdminLogin
+admin.site.site_header = admin.site.site_title = "Golaiet"   # the login page is the dashboard's too
 
 
 class MCPAgentForm(forms.ModelForm):
