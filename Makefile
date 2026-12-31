@@ -1,5 +1,6 @@
 PY := ./.venv/bin/python
 E2E := docker compose -p golaiet-e2e -f docker-compose.yml -f docker-compose.e2e.yml
+E2E_PASSWORD := a-test-value-of-the-e2e-stack
 
 .PHONY: up stack stack-without-scheduler deploy logs down migrate run door scheduler dashboard-dev check test test-dashboard smoke e2e superuser shell
 
@@ -59,7 +60,8 @@ e2e:           ## the real chain with Claude and Telegram faked: a fresh stack o
 	$(E2E) exec -T scheduler python -m tests.e2e.stack_check
 	$(E2E) run --rm migrate python manage.py seed_jobs
 	$(E2E) exec -T scheduler python -m tests.e2e.mcp_agents_check
-	cd dashboard && npx playwright test; status=$$?; cd ..; \
+	$(E2E) run --rm -e DJANGO_SUPERUSER_PASSWORD=$(E2E_PASSWORD) migrate python manage.py createsuperuser --noinput --username viewer --email ""
+	cd dashboard && E2E_PASSWORD=$(E2E_PASSWORD) npx playwright test; status=$$?; cd ..; \
 	  if [ $$status -ne 0 ]; then $(E2E) logs scheduler telegram; fi; \
 	  $(E2E) down -v; exit $$status
 

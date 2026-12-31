@@ -6,12 +6,13 @@ from datetime import datetime, timezone
 import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.test import Client
 
 from agent import tools
 from core import components
 from core import source as sources
 from core.models import Component, DashboardVersion, Focus, Tracker
+
+from .signed_in import signed_in
 
 OLD, NEW = [("core", "0011_tracker_kind_journal")], [("core", "0012_campaign_is_named_roadmap")]
 TABLES = ("Tracker", "Observation", "Assessment", "Alert", "Page", "Component", "DashboardVersion", "Focus")
@@ -120,13 +121,13 @@ def test_what_was_recorded_under_the_old_name_is_read_by_this_code():
         migrate(NEW)
     garden = tools.get_tracker("garden")
     assert (garden["kind"], garden["observations"], garden["on_board"]) == ("roadmap", 1, True)
-    assert [lane["id"] for lane in Client().get("/api/life").json()["lanes"]] == ["garden"]
-    assert Client().get("/api/focus").json()["view"] == "roadmap" and Focus.current().set_at == LONG_AGO
+    assert [lane["id"] for lane in signed_in().get("/api/life").json()["lanes"]] == ["garden"]
+    assert signed_in().get("/api/focus").json()["view"] == "roadmap" and Focus.current().set_at == LONG_AGO
     for component in Component.objects.all():   # each is what today's check would store
         if "query" in component.source:
             source = sources.check(sources.written(component.source), Tracker.objects.all())
             assert components.validate(component.type, component.config, source, Tracker.objects.all()) == (component.config, component.source)
-    drawn = {component["slug"]: component for component in Client().get("/api/pages").json()[0]["components"]}
+    drawn = {component["slug"]: component for component in signed_in().get("/api/pages").json()[0]["components"]}
     assert not [slug for slug, component in drawn.items() if component["error"]]
     assert drawn["map"]["data"]["lane"]["tracks"] == STATE["tracks"] and drawn["map"]["data"]["lane"]["focus"] is True
     assert [[row["cells"] for row in drawn[slug]["data"]["rows"]] for slug in ("all", "picked", "named")] == [
@@ -138,7 +139,7 @@ def test_what_was_recorded_under_the_old_name_is_read_by_this_code():
     tools.remove_component("map")
     tools.restore_dashboard(next(version.pk for version in DashboardVersion.objects.order_by("pk") if version.before))
     assert Component.objects.get(slug="map").config == {"roadmap": "garden"} and len(Component.objects.all()) == 2
-    back = next(component for component in Client().get("/api/pages").json()[0]["components"] if component["slug"] == "map")
+    back = next(component for component in signed_in().get("/api/pages").json()[0]["components"] if component["slug"] == "map")
     assert back["error"] is None and json.dumps(back["data"]).count('"id": "fence"') == 1
 
 

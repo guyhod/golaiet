@@ -10,7 +10,6 @@ import pytest
 pytestmark = pytest.mark.smoke
 
 BASE = os.environ.get("SMOKE_URL", "http://127.0.0.1:8003")
-FIRST_EVENT_SEC = 5
 
 
 @pytest.fixture(scope="module")
@@ -27,9 +26,10 @@ def test_health_reports_the_fields_the_dashboard_reads(http):
     assert isinstance(body["trackers"], int) and isinstance(body["telegram_configured"], bool)
 
 
-def test_tracker_and_alert_lists_answer(http):
-    assert isinstance(http.get("/api/trackers").raise_for_status().json(), list)
-    assert isinstance(http.get("/api/alerts?limit=1").raise_for_status().json(), list)
+def test_what_is_tracked_is_refused_to_a_stranger(http):
+    """What a signed-in user gets through nginx, the stream included, is the end-to-end scenarios' to show."""
+    for path in ("trackers", "alerts", "life", "pages", "focus", "focus/stream"):
+        assert http.get(f"/api/{path}").status_code == 401, path
 
 
 def test_dashboard_serves_the_built_app(http):
@@ -44,10 +44,3 @@ def test_admin_and_its_static_files_are_proxied(http):
     assert http.get("/admin/").headers["location"].startswith("/admin/login/")
     assert "Log in" in http.get("/admin/login/").raise_for_status().text
     assert "text/css" in http.get("/static/admin/css/base.css").raise_for_status().headers["content-type"]
-
-
-def test_focus_stream_sends_its_first_event_through_nginx(http):
-    with http.stream("GET", "/api/focus/stream", timeout=FIRST_EVENT_SEC) as stream:
-        assert stream.headers["content-type"].startswith("text/event-stream")
-        first = next(stream.iter_lines())
-    assert first == "event: focus"

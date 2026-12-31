@@ -38,10 +38,14 @@ between Guy's own devices, and what belongs in `.env` is given by name.
   The user is a row of the database, so it travels in a dump and is set
   once: `manage.py changepassword guy` on a database that had the open
   admin (its operator row is there, with no password), `manage.py
-  createsuperuser` on a new one. **The dashboard and the read-only API
-  have no login**: every device that reaches the dashboard's port reads
-  every tracker, alert and the life board. The dump's token (section 7)
-  guards the dump and nothing else.
+  createsuperuser` on a new one. **The dashboard is
+  behind the same login**, since 2026-12-31: whoever is not signed in is
+  sent to the admin's login page and comes back. Another person is a user
+  added in the admin site, with "staff status" and the permission "Can view
+  tracker"; without it the dashboard tells them nothing. A login ends after
+  30 days in which the dashboard was not opened. `/api/health` is open, and
+  says nothing that is tracked. The dump's token (section 7) guards the
+  dump and nothing else.
 
 ### What `.env` holds
 
@@ -84,9 +88,8 @@ are served as one site, and visitors go to either.
 In Cloudflare's dashboard, once: a tunnel; on it a public hostname of type
 HTTP to `localhost:8003`, the dashboard's port; one of type SSH to
 `localhost:22`; and an Access application on the first
-hostname that lets in Guy's own email alone, since the dashboard and the
-read-only API have no login of their own. The admin's login is the second
-lock. For `deploy.sh`'s smoke, an Access service token, allowed by a
+hostname that lets in Guy's own email alone. The admin's login, which the
+dashboard shares, is the second lock. For `deploy.sh`'s smoke, an Access service token, allowed by a
 policy of its own, with its two values in the Mac's `.env`.
 
 On the host, `.env` also names the public name in `DJANGO_ALLOWED_HOSTS`

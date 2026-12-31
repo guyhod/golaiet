@@ -1,5 +1,27 @@
-import { describe, expect, it } from "vitest";
-import { formatWhen, hostOf, linkOf } from "./api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatWhen, getJson, hostOf, linkOf } from "./api";
+
+describe("getJson", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answered = (status: number) => {
+    const assign = vi.fn();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status }));
+    vi.stubGlobal("window", { location: { pathname: "/life", search: "?a=1&b=2", assign } });
+    return assign;
+  };
+  it("goes to the login when nobody is signed in, and comes back to the same address", async () => {
+    const assign = answered(401);
+    void getJson("/api/trackers");
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/admin/login/?next=%2Flife%3Fa%3D1%26b%3D2"));
+  });
+  it("stays, with an error, when the user may not read or the server fails", async () => {
+    for (const status of [403, 500]) {
+      const assign = answered(status);
+      await expect(getJson("/api/trackers")).rejects.toThrow();
+      expect(assign).not.toHaveBeenCalled();
+    }
+  });
+});
 
 describe("formatWhen", () => {
   it("shows a dash for a missing time", () => {

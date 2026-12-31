@@ -3,7 +3,6 @@ scheduled run may do to the dashboard on its own."""
 from datetime import timedelta
 
 import pytest
-from django.test import Client
 from django.utils import timezone
 
 from agent import tools
@@ -15,6 +14,8 @@ from core import versions
 from core.models import Alert, Component, DashboardVersion, Focus, Page
 from scheduler.dispatcher import execute_job
 from scheduler.models import Job, JobRun
+
+from .signed_in import signed_in
 
 TABLE = {"values": {"columns": ["name", "value"], "rows": [["Kiln", 3.5], ["Loom", None]]}}
 STOCKS = {"query": {"from": "trackers", "trackers": {"kind": "stock"}, "columns": {"name": "tracker.title", "price": "latest.price"}}}
@@ -64,7 +65,7 @@ def everything() -> tuple:
 def test_going_back_restores_every_field_of_every_page_and_component(asked):
     asked()
     filled()
-    before, drawn = everything(), Client().get("/api/pages").json()
+    before, drawn = everything(), signed_in().get("/api/pages").json()
     tools.set_focus(component="stocks")
 
     asked()   # one message, many changes: one version
@@ -88,7 +89,7 @@ def test_going_back_restores_every_field_of_every_page_and_component(asked):
     pages, components = everything()
     assert [{**row, "id": 0} for row in pages] == [{**row, "id": 0} for row in before[0]]
     assert [{**row, "id": 0, "page_id": 0} for row in components] == [{**row, "id": 0, "page_id": 0} for row in before[1]]
-    assert Client().get("/api/pages").json() == drawn
+    assert signed_in().get("/api/pages").json() == drawn
 
     asked()   # and the way back can be taken back
     tools.restore_dashboard(tools.list_dashboard_versions()[0]["id"])
@@ -193,7 +194,7 @@ def test_what_a_run_changed_on_its_own_is_one_version_and_one_alert(tracker, ask
     assert sent == ["🔔 I changed the dashboard on my own: added “Supply” to the page “Home”; changed “Supply”. Why: It moves every day. "
                     f"To undo it, tell me: undo dashboard change {version.pk}."]
     alert = Alert.objects.get(tracker=None)
-    assert alert.delivered_at and Client().get("/api/alerts").json()[0]["tracker"] is None
+    assert alert.delivered_at and signed_in().get("/api/alerts").json()[0]["tracker"] is None
     assert alerts.deliver(run) == 0 and Alert.objects.filter(tracker=None).count() == 1
 
     asked()   # the undo the alert offers

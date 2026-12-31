@@ -1,11 +1,13 @@
 import pytest
 from django.test import Client
 
+from .signed_in import signed_in
+
 
 @pytest.mark.django_db
 def test_health_is_stale_without_heartbeat(settings):
     settings.TELEGRAM_BOT_TOKEN = ""
-    body = Client().get("/api/health").json()
+    body = Client().get("/api/health").json()   # open to anyone
     assert body["status"] == "stale" and body["telegram_configured"] is False and body["trackers"] == 0
 
 
@@ -13,8 +15,8 @@ def test_health_is_stale_without_heartbeat(settings):
 def test_tracker_endpoints(tracker):
     from agent import tools
     tools.record_observation(tracker.slug, "2026-10-08", "https://n.example/1", "HBM supply tight", None)
-    assert Client().get("/api/trackers").json()[0]["observations"] == 1
-    detail = Client().get(f"/api/trackers/{tracker.slug}").json()
+    assert signed_in().get("/api/trackers").json()[0]["observations"] == 1
+    detail = signed_in().get(f"/api/trackers/{tracker.slug}").json()
     assert detail["brief"] == tracker.brief and detail["recent_observations"][0]["source_url"] == "https://n.example/1"
 
 
@@ -24,15 +26,15 @@ def test_assessments_have_their_own_count_and_do_not_follow_limit(tracker):
     for number in range(12):
         tools.record_assessment(tracker.slug, {"level": "watch", "score": number}, "Still tight.")
     url = f"/api/trackers/{tracker.slug}"
-    assert len(Client().get(f"{url}?limit=100").json()["recent_assessments"]) == 10
-    assert len(Client().get(f"{url}?assessments=3").json()["recent_assessments"]) == 3
-    assert len(Client().get(f"{url}?limit=1&assessments=12").json()["recent_assessments"]) == 12
+    assert len(signed_in().get(f"{url}?limit=100").json()["recent_assessments"]) == 10
+    assert len(signed_in().get(f"{url}?assessments=3").json()["recent_assessments"]) == 3
+    assert len(signed_in().get(f"{url}?limit=1&assessments=12").json()["recent_assessments"]) == 12
 
 
 @pytest.mark.django_db
 def test_focus_alerts_and_stream(tracker):
     from agent import tools
-    client = Client()
+    client = signed_in()
     assert client.get("/api/focus").json()["tracker"] is None
     tools.set_focus(tracker.slug)
     tools.raise_alert(tracker.slug, "elevated", "Shipments halted.")
@@ -66,7 +68,7 @@ def test_the_stamp_changes_with_what_the_screens_draw(tracker):
         change()
         assert _stamp() not in seen
         seen.append(_stamp())
-    stream = Client().get("/api/focus/stream")
+    stream = signed_in().get("/api/focus/stream")
     first = next(iter(stream.streaming_content)).decode()
     stream.close()
     assert first.endswith(f"event: data\ndata: {seen[-1]}\n\n")
@@ -74,5 +76,5 @@ def test_the_stamp_changes_with_what_the_screens_draw(tracker):
 
 @pytest.mark.django_db
 def test_unknown_tracker_is_404():
-    assert Client().get("/api/trackers/nope").status_code == 404
-    assert Client().get("/api/trackers/nope/prices").status_code == 404
+    assert signed_in().get("/api/trackers/nope").status_code == 404
+    assert signed_in().get("/api/trackers/nope/prices").status_code == 404

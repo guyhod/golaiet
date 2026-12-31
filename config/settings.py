@@ -77,6 +77,9 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
 ]
 
+# A login lasts this long after the last day it was used (api/access.py renews it), on the dashboard and in the admin.
+SESSION_COOKIE_AGE = 30 * 24 * 3600
+
 LANGUAGE_CODE = "en-us"
 # Guy's clock: cron schedules and admin display. DB timestamps are stored UTC.
 TIME_ZONE = os.getenv("DJANGO_TIME_ZONE", "Asia/Jerusalem")

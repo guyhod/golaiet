@@ -1,5 +1,5 @@
 """Read-only API for the dashboard and for checking the system is alive. The
-agent never uses this; it has its tools. Focus has a stream as well as a GET:
+agent never uses this; it has its tools. Everything but /health takes a signed-in user (access.py). Focus has a stream as well as a GET:
 the dashboard holds the stream open and re-renders on each event."""
 import json
 import time
@@ -17,7 +17,9 @@ from core import kinds, life, pages
 from core.models import Alert, Assessment, Component, DashboardVersion, Focus, Observation, Tracker
 from scheduler.models import JobRun
 
-api = NinjaAPI(title="Golaiet", version="0.1")
+from . import access
+
+api = NinjaAPI(title="Golaiet", version="0.1", auth=access.signed_in)
 
 # Two heartbeat intervals without a run: stale.
 STALE_AFTER = timedelta(minutes=65)
@@ -25,10 +27,13 @@ STALE_AFTER = timedelta(minutes=65)
 # keep-alive comment instead of an event, so a proxy never closes an idle stream.
 FOCUS_POLL_SEC = 1
 FOCUS_KEEPALIVE_SEC = 15
+# How often an open stream looks again whether its user is still signed in and may read.
+ACCESS_CHECK_SEC = 15
 
 
-@api.get("/health")
+@api.get("/health", auth=None)
 def health(request):
+    """Open to anyone, for the smoke test and a watcher: whether the system is alive, and nothing that is tracked."""
     latest_heartbeat = JobRun.objects.filter(job__name="heartbeat", status=JobRun.Status.DONE).order_by("-started_at").first()
     heartbeat_at = latest_heartbeat.started_at if latest_heartbeat else None
     return {
@@ -150,8 +155,13 @@ def focus_stream(request):
     generator under a threaded server; each tick is a few small queries."""
     def events():
         shown = stamped = None
-        quiet_for = 0
+        quiet_for = unchecked_for = 0
         while True:
+            if unchecked_for >= ACCESS_CHECK_SEC:
+                unchecked_for = 0
+                if not access.still_signed_in(request):
+                    return   # the browser connects again and is answered 401
+            unchecked_for += FOCUS_POLL_SEC
             current, stamp = _focus(), _stamp()
             close_old_connections()
             events_now = ""

@@ -65,6 +65,9 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
 - **Heat and conflict kind definitions, and the trend step, live once**, in
   `core/kinds/country_risk.py`; the research prompt renders them and the
   globe's legend copies them. Change both together.
+- **The API is closed unless said otherwise.** `NinjaAPI(auth=access.signed_in)` covers
+  every route (`api/access.py`): only `/api/health` opts out, and it says nothing that
+  is tracked. A test that reads the API uses `tests/signed_in.py`.
 - **One scheduler registrar.** APScheduler jobs are added only in
   `manage.py run_scheduler`, never in `AppConfig.ready()`.
 - **A judgment is written once, by `agent.tools.judge`.** The tool the agent
@@ -147,6 +150,7 @@ agent/       runner.py (CLI subprocess), session.py (a conversation's session: r
              management/commands/mcp_tools.py (the tool server), flows/{reply,mcp_agent_reply,collect,assess,research,brief}.py,
              management/commands/replay.py (recorded messages through the reply flow, on a scratch database)
 api/         django-ninja read-only API (health, trackers, the life board, alerts, focus + its SSE stream)
+             access.py (who may read it: the admin site's users who may view trackers)
              dump.py (GET /api/dump: the whole database to a machine that holds the token; not part of the read-only API)
 dashboard/   Vite + React app with its own Dockerfile (node build → nginx) and nginx.conf;
              src/views/ is the view registry (feed, globe, price, journal), src/views/globe/ the MapLibre globe,
