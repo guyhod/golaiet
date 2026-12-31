@@ -524,8 +524,10 @@ Claude CLI inside, on the plan OAuth token, session store on the
 `claude_state` volume), `door` and `dashboard`. The dashboard is published on the
 machine's own address alone; on a host, the private network's proxy hands
 it on to Guy's devices. The admin is behind Django's own login, and
-so are the dashboard and the read-only API (`api/access.py`): an admin-site
-user who may view trackers reads them. `/api/health` alone is open.
+so are the dashboard and its API (`api/access.py`): an admin-site
+user who may view trackers reads them. `/api/health` alone is open. The API's one
+write is `POST /api/components/<slug>/tasks/<id>`, a task ticked on the screen or opened again: it takes a user who may add
+observations, and files a new entry of the journal in the place of the old one, as the agent does.
 
 The vault is mounted into `scheduler` alone, at `/vault` (`VAULT_HOST_DIR`
 in `.env`; unset, an empty folder), for `add_note` and nothing else. The

@@ -5,8 +5,10 @@ from django.contrib.auth import SESSION_KEY, get_user
 from django.http import HttpRequest
 from django.utils import timezone
 from ninja.errors import HttpError
+from ninja.utils import check_csrf
 
 PERMISSION = "core.view_tracker"
+WRITE_PERMISSION = "core.add_observation"
 RENEWED_ON = "renewed_on"
 
 
@@ -36,3 +38,12 @@ def still_signed_in(request) -> bool:
     fresh_request = HttpRequest()
     fresh_request.session = type(request.session)(request.session.session_key)
     return SESSION_KEY in fresh_request.session and _may_read(get_user(fresh_request))
+
+
+def may_write(request) -> None:
+    """Asked by a route that records something, beside signed_in, which every route has. The request must come from
+    the dashboard itself (ninja leaves Django's check of that out), and the user must be one who may add observations."""
+    if check_csrf(request) is not None:
+        raise HttpError(403, "This request did not come from the dashboard. Load the page again.")
+    if not request.user.has_perm(WRITE_PERMISSION):
+        raise HttpError(403, "This user may read and not record. The permission, to add observations, is given in the admin site.")

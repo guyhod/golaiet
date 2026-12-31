@@ -115,6 +115,23 @@ export async function getJson<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+/** The value Django sets beside the login and wants back with every change, so that no other site can send one. */
+export const csrfToken = (cookies: string): string => cookies.match(/(?:^|;\s*)csrftoken=([^;]*)/)?.[1] ?? "";
+
+/** Mark a task as done, or as open again. What goes wrong is said in the server's words. */
+export async function tickTask(component: string, task: number, done: boolean): Promise<void> {
+  const response = await fetch(`/api/components/${component}/tasks/${task}`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken(document.cookie) }, body: JSON.stringify({ done }),
+  });
+  if (response.status === 401) {
+    window.location.assign(loginPath(window.location.pathname + window.location.search));
+    return new Promise<void>(() => {});
+  }
+  if (response.ok) return;
+  const { detail } = await response.json().catch(() => ({ detail: null }));
+  throw new Error(typeof detail === "string" ? detail : `the server answered ${response.status}`);
+}
+
 /** A tracker's address, with the observation a focus points at returned whatever its age. */
 export function trackerPath(slug: string, query: string, params: Record<string, unknown>): string {
   return `/api/trackers/${slug}?${query}${typeof params.observation === "number" ? `&including=${params.observation}` : ""}`;

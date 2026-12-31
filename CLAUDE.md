@@ -67,7 +67,8 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
   globe's legend copies them. Change both together.
 - **The API is closed unless said otherwise.** `NinjaAPI(auth=access.signed_in)` covers
   every route (`api/access.py`): only `/api/health` opts out, and it says nothing that
-  is tracked. A test that reads the API uses `tests/signed_in.py`.
+  is tracked. A test that reads the API uses `tests/signed_in.py`. A route that
+  records something also calls `access.may_write`: ninja leaves Django's CSRF check out.
 - **One scheduler registrar.** APScheduler jobs are added only in
   `manage.py run_scheduler`, never in `AppConfig.ready()`.
 - **A judgment is written once, by `agent.tools.judge`.** The tool the agent
@@ -149,9 +150,9 @@ chat/        Conversation, Message, telegram.py (send + getUpdates), poller.py, 
 agent/       runner.py (CLI subprocess), session.py (a conversation's session: resumed, or opened again when the prompt or a tool changed), tools.py (the functions), prompts.py,
              management/commands/mcp_tools.py (the tool server), flows/{reply,mcp_agent_reply,collect,assess,research,brief}.py,
              management/commands/replay.py (recorded messages through the reply flow, on a scratch database)
-api/         django-ninja read-only API (health, trackers, the life board, alerts, focus + its SSE stream)
+api/         django-ninja API (health, trackers, the life board, alerts, focus + its SSE stream); it reads, and its one write is a ticked task
              access.py (who may read it: the admin site's users who may view trackers)
-             dump.py (GET /api/dump: the whole database to a machine that holds the token; not part of the read-only API)
+             dump.py (GET /api/dump: the whole database to a machine that holds the token; not part of the API above)
 dashboard/   Vite + React app with its own Dockerfile (node build → nginx) and nginx.conf;
              src/views/ is the view registry (feed, globe, price, journal), src/views/globe/ the MapLibre globe,
              src/views/life/ the Life screen (view roadmap; the main screen, also at /life),

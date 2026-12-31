@@ -32,6 +32,7 @@ same thing every time.
     Practice <title>                      create_tracker (practice kind, a gap)
     Did <title>                           record_observation on the day the message was sent
     Journal <title>: <field> in <unit>    create_tracker (journal kind, that number and a yes or no named good)
+    Tasks <title>: <task>, ... on <page>  create_tracker (journal kind) with an entry for each, then a tasks component of it
     Enter <title>: <field> <number>       record_observation, an entry of that journal
     Correct <title>: <field> <number>     search_observations for its newest entry, then the entry that replaces it
     Average <title>: <field> on <page>    add_component, a number with that field's average by day
@@ -84,6 +85,17 @@ def decide(prompt: str) -> tuple[str | None, dict, str] | tuple[list, str]:
         return "create_tracker", {"slug": slug_of(title), "title": title, "kind": "journal", "brief": f"{title}, as told.",
                                   "subject": {"fields": [{"name": field, "type": "number", "unit": unit, "min": 0}, {"name": "good", "type": "bool"}]}}, \
             f"{title} is a journal."
+    if words and words[0].lower() == "tasks":
+        title, _, rest = " ".join(words[1:]).partition(": ")
+        named, _, page = rest.partition(" on ")
+        slug = slug_of(title)
+        return [("create_tracker", {"slug": slug, "title": title, "kind": "journal", "brief": "One entry for each task.", "subject": {"fields": [
+                    {"name": "task", "type": "text", "required": True}, {"name": "done", "type": "bool", "required": True}]}}),
+                *(("record_observation", {"slug": slug, "observed_at": sent_day, "source_url": "", "summary": task, "payload": {"task": task, "done": False}})
+                  for task in named.split(", ")),
+                ("add_component", {"slug": f"{slug}-list", "page": slug_of(page), "type": "tasks", "title": title, "source": {"query": {
+                    "from": "observations", "trackers": [slug], "columns": {"task": "payload.task", "done": "payload.done"}, "order": ["done"]}}})], \
+            f"{title} is on {page}."
     if words and words[0].lower() == "enter":
         title, _, rest = " ".join(words[1:]).partition(": ")
         field, _, number = rest.partition(" ")

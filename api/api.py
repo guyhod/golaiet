@@ -1,5 +1,5 @@
-"""Read-only API for the dashboard and for checking the system is alive. The
-agent never uses this; it has its tools. Everything but /health takes a signed-in user (access.py). Focus has a stream as well as a GET:
+"""API for the dashboard and for checking the system is alive. It reads, and changes one thing: a task that is
+ticked on the screen. The agent never uses this; it has its tools. Everything but /health takes a signed-in user (access.py). Focus has a stream as well as a GET:
 the dashboard holds the stream open and re-renders on each event."""
 import json
 import time
@@ -10,10 +10,12 @@ from django.db.models import Count, Max
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from ninja import NinjaAPI
+from ninja import NinjaAPI, Schema
+from ninja.errors import HttpError
 
 from chat import telegram
 from core import kinds, life, pages
+from core.components import tasks
 from core.models import Alert, Assessment, Component, DashboardVersion, Focus, Observation, Tracker
 from scheduler.models import JobRun
 
@@ -121,6 +123,23 @@ def prices(request, slug: str, days: int = 30):
 def dashboard_pages(request):
     """The pages after the fixed screens, in the bar's order, each with its components and what they draw."""
     return pages.board()
+
+
+class Tick(Schema):
+    done: bool
+
+
+@api.post("/components/{slug}/tasks/{task}")
+def tick_task(request, slug: str, task: int, tick: Tick):
+    """Mark a task of a task list as done, or as open again. 409 when it is no longer what the screen showed."""
+    access.may_write(request)
+    component = get_object_or_404(Component, slug=slug)
+    try:
+        return {"id": tasks.tick(component, task, tick.done).pk}
+    except tasks.Changed as changed:
+        raise HttpError(409, str(changed))
+    except ValueError as refused:
+        raise HttpError(422, str(refused))
 
 
 @api.get("/life")
