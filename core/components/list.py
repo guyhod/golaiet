@@ -2,6 +2,10 @@
 from core.components import series
 
 DESCRIPTION = "texts one under the other, each with its day, its source and whom it is about"
+WHEN = "things to read one by one: findings with their links, a journal's entries, alerts; with more to say of each row than a day and a name, a table"
+EXAMPLE = {"config": {}, "source": {"query": {
+    "from": "observations", "trackers": ["<topic>"], "columns": {"text": "summary", "at": "observed_at", "url": "source_url", "name": "tracker.title"},
+    "order": ["-at"], "limit": 20}}}
 NEEDS = {"text": "the text"}
 TAKES = {"at": "its day", "url": "where it comes from: an https address, shown as a link with the site's name", "name": "whom it is about"}
 CONFIG = {}

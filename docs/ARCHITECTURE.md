@@ -162,7 +162,8 @@ a focus can point at inside it, checks a config and prepares what the screen
 draws; `dashboard/src/components/<type>.tsx` only draws, inside the one frame
 that all share (`Frame.tsx`: title, size, the empty and the failed state, the
 mark and the scroll of a focus). Tests fail when the two lists differ. The
-types now are number, line, bars, levels, list, table, text and roadmap
+types now are number, line, bars, levels, list, table, text, tasks (the
+entries of a journal with a task, whether it is done and when it is due) and roadmap
 (one roadmap's stations; the map is `dashboard/src/stations/`, which the Life
 screen draws too, and a focus can point at one station). A type names
 the columns it needs and those it can take; a table takes any, and a text has
@@ -303,7 +304,7 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `raise_alert(slug, level, text)` | for judgment-based alerts outside the level rule; returns the open alert at the same level |
 | `set_focus(slug?, view_params?, note?, component?, page?, screen?, enlarge?)` | a tracker (and one observation, lens or station in it), a component on its page (and what is inside it, or enlarged), a page, or a fixed screen; nothing closes what is open and returns to the main screen, Life. What does not exist is refused |
 | `list_pages()`, `add_page(…)`, `update_page(slug, …)`, `remove_page(slug, with_components?)` | the tabs that were added; a page that holds components is removed only when that is said |
-| `list_component_types()` | for each type: what it draws, the columns it needs and takes, its config, what a focus points at inside it |
+| `list_component_types()` | for each type: what it draws, when to pick it, an example that works, the columns it needs and takes, its config, what a focus points at inside it |
 | `describe_data(kind?)`, `run_query(query)` | what a query can name, by kind; and its rows, 50 at most, to look something up or to try a query before a component gets it |
 | `list_components(page?)`, `add_component(…)`, `update_component(slug, …)`, `remove_component(slug)` | the components; an update changes only what is sent, and removing one leaves its trackers as they are |
 | `list_dashboard_versions()`, `restore_dashboard(version)` | what was changed on the pages, by whom and why; and every page and component as it was before one change |

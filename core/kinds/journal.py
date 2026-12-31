@@ -12,7 +12,7 @@ carried over, and the older one no longer counts. `{"retracts": id}` takes one b
 A journal is not judged, has no schedule and raises no alert."""
 import re
 
-from core.kinds import validate
+from core.kinds import iso_day, validate
 
 VIEW = "journal"
 VIEW_PARAMS = ("observation",)
@@ -29,7 +29,8 @@ FIELD_SCHEMA = {
     "options": (list, False),  # text only: the words it may be, when it is one of a few
     "required": (bool, False), # no entry without it
 }
-TYPES = {"number": float, "text": str, "bool": bool}
+# A date is kept as the text YYYY-MM-DD, which sorts and compares as the day does.
+TYPES = {"number": float, "text": str, "bool": bool, "date": str}
 ONLY_FOR = {"unit": "number", "min": "number", "max": "number", "options": "text"}
 MOST_FIELDS = 12
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,29}")
@@ -96,6 +97,8 @@ def payload_fields(subject: dict) -> dict[str, type]:
 
 def _check_value(field: dict, value) -> None:
     label = f"payload.{field['name']}"
+    if field["type"] == "date":
+        iso_day(value, label)
     for key, wrong in (("min", lambda least: value < least), ("max", lambda most: value > most)):
         if key in field and wrong(field[key]):
             raise ValueError(f"{label} must be {'at least' if key == 'min' else 'at most'} {field[key]:g}, got {value!r}")

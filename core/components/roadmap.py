@@ -5,6 +5,9 @@ from core.kinds import roadmap
 
 DESCRIPTION = ("a live map of one roadmap's stations along their tracks, as the Life screen draws it: a station that requires "
                "several others has a line from each, solid when all are needed and dashed when one is enough")
+WHEN = "a plan whose steps come one after another, to see how far it is; it draws one roadmap, and only a tracker of that kind"
+EXAMPLE = {"config": {"roadmap": "<roadmap>"}, "source": {"query": {
+    "from": "trackers", "trackers": ["<roadmap>"], "columns": {"roadmap": "state.tracks", "burning": "state.burning", "focus": "state.focus"}}}}
 NEEDS = {"roadmap": "the roadmap whose current state is drawn: its stations by track (state.tracks of a trackers query)"}
 TAKES = {"burning": "whether the whole roadmap is burning (state.burning)", "focus": "whether the whole roadmap is in focus (state.focus)"}
 CONFIG = {"roadmap": "the slug of the roadmap to draw, one that the source holds; required"}

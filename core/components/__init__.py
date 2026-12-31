@@ -1,7 +1,8 @@
 """The component types: one module per type, found by name.
 
 A component on a page is a row; what it can draw is its type, and a type is code. A type's module owns
-one sentence that says what it draws (DESCRIPTION), the configuration it takes (CONFIG: each key with a
+one sentence that says what it draws (DESCRIPTION), when it is the one to pick over the others (WHEN), a
+configuration and a source that work once the names in <> are filled in (EXAMPLE), the configuration it takes (CONFIG: each key with a
 sentence), the columns it reads off its source (NEEDS and TAKES: the ones it must have and the ones it may;
 NEEDS is None for a type that takes any columns, and both are missing on a type that has no source), what a
 focus can point at inside it (FOCUS), the check of a configuration (validate) and what the screen draws
@@ -14,7 +15,7 @@ from importlib import import_module
 from core import source as sources
 from core.models import Tracker
 
-NAMES = ("number", "line", "bars", "levels", "list", "table", "text", "roadmap")
+NAMES = ("number", "line", "bars", "levels", "list", "table", "text", "roadmap", "tasks")
 
 # A page is four columns wide; a narrow screen gives every component the whole width.
 WIDEST = 4
@@ -33,7 +34,8 @@ def has_source(type_module) -> bool:
 
 def _described(name: str) -> dict:
     type_module = get(name)
-    described = {"type": name, "draws": type_module.DESCRIPTION, "config": type_module.CONFIG, "focus": type_module.FOCUS}
+    described = {"type": name, "draws": type_module.DESCRIPTION, "when": type_module.WHEN, "example": type_module.EXAMPLE,
+                 "config": type_module.CONFIG, "focus": type_module.FOCUS}
     if not has_source(type_module):
         return {**described, "source": "none"}
     columns = "any" if type_module.NEEDS is None else {"needed": type_module.NEEDS, "optional": type_module.TAKES}
