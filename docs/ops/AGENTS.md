@@ -147,7 +147,7 @@ the docstring of `core/components/__init__.py`. What is yours to touch:
 
 | File | What goes in it |
 |---|---|
-| `core/components/<name>.py` | `DESCRIPTION`, `NEEDS`, `TAKES`, `CONFIG`, `FOCUS`, `validate`, `draw` |
+| `core/components/<name>.py` | `DESCRIPTION`, `WHEN`, `EXAMPLE`, `NEEDS`, `TAKES`, `CONFIG`, `FOCUS`, `validate`, `draw` |
 | `core/components/__init__.py` | the name, in `NAMES` |
 | `dashboard/src/components/<name>.tsx` | the drawing alone, inside `Frame.tsx` |
 | `dashboard/src/components/index.ts` | the type, in `TYPES` |

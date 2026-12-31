@@ -6,6 +6,9 @@ from django.utils import timezone
 from core.components import series
 
 DESCRIPTION = "one value, large: the newest row of its source; with times, also its change over the days"
+WHEN = "one figure he wants to see at a glance: a rate now, this month's sum, how many times something happened"
+EXAMPLE = {"config": {"days": 30}, "source": {"query": {
+    "from": "observations", "trackers": ["<topic>"], "columns": {"at": "observed_at", "value": "reading", "unit": "subject.unit"}, "order": ["-at"]}}}
 NEEDS = {"value": series.VALUE}
 TAKES = {"at": series.AT, "name": "whose value it is", "unit": series.UNIT}
 CONFIG = {"days": "over how many days the change is counted (30)", "unit": series.UNIT_CONFIG}

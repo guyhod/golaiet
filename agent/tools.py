@@ -587,7 +587,8 @@ def remove_page(slug: str, with_components: bool = False) -> dict:
 
 
 def list_component_types() -> dict:
-    """What a component can be. For each type: what it draws, the config it takes, the columns it reads off its
+    """What a component can be. For each type: what it draws, when to pick it, an example to start from (put your own
+    names where it says <...>), the config it takes, the columns it reads off its
     source, and what a focus can point at inside it; then the two sources that can fill one. Read this before
     add_component or update_component."""
     return components.describe()
