@@ -3,7 +3,7 @@ import type { Observation, Tracker } from "../../api";
 import { cellText } from "../../components/option";
 
 /** A field as the journal's subject names it; the server has checked it. */
-type Field = { name: string; type: "number" | "text" | "bool"; label?: string; unit?: string };
+type Field = { name: string; type: "number" | "text" | "bool" | "date"; label?: string; unit?: string };
 export type Column = { name: string; heading: string; type: Field["type"] };
 
 /** A column for each field of the journal, headed by its label and its unit. */

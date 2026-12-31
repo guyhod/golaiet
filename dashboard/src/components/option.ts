@@ -68,3 +68,9 @@ export function cellText(cell: unknown, type: string, when: (iso: string) => str
   if (typeof cell === "boolean") return cell ? "yes" : "no";
   return String(cell);
 }
+
+/** Which way a text runs, by its first letter: Hebrew and Arabic from the right. */
+export function directionOf(text: string): "rtl" | "ltr" {
+  const [letter] = text.match(/\p{L}/u) ?? [""];
+  return /[\u0590-\u08ff]/.test(letter) ? "rtl" : "ltr";
+}

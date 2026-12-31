@@ -3,6 +3,10 @@ from core import kinds
 from core.components import series
 
 DESCRIPTION = "a level for each name, one row each, coloured by how hot it is"
+WHEN = "where each judged tracker stands now, side by side; a practice and a journal are not judged and have no level"
+EXAMPLE = {"config": {}, "source": {"query": {
+    "from": "trackers", "trackers": {"kind": "topic"}, "columns": {"name": "tracker.title", "level": "state.level", "at": "judged_at"},
+    "where": [{"field": "state.level", "op": "exists"}]}}}
 NEEDS = {"name": "what the row is about", "level": "the level, as judged (state.level of a trackers query)"}
 TAKES = {"at": "when it was judged"}
 CONFIG = {}

@@ -1,6 +1,10 @@
 """`table`: whatever columns its source has, under headings."""
 
 DESCRIPTION = "rows and columns, any that its source has, in the source's order"
+WHEN = "several facts about each row: a journal with its fields as columns, or one row for each tracker with its latest numbers"
+EXAMPLE = {"config": {"headings": {"day": "Day", "amount": "Amount"}}, "source": {"query": {
+    "from": "observations", "trackers": ["<journal>"], "columns": {"day": "observed_at", "amount": "payload.<number>", "what": "payload.<text>"},
+    "order": ["-day"], "limit": 50}}}
 NEEDS, TAKES = None, {}
 CONFIG = {"headings": 'the words above the columns: {"column": "words"}; a column left out is headed by its own name',
           "link": "the column that holds an https address: shown as a link with the site's name"}
