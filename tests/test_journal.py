@@ -53,7 +53,7 @@ def test_a_journal_is_opened_with_its_own_fields_and_runs_nothing():
     ([{"name": "שעות", "type": "number"}], "is its label"),
     ([{"name": "a.b", "type": "number"}], "lowercase latin letters"),
     ([{"name": "replaces", "type": "number"}], "not retracts or replaces"),
-    ([{"name": "hours", "type": "float"}], "type must be one of number, text, bool"),
+    ([{"name": "hours", "type": "float"}], "type must be one of number, text, bool, date"),
     ([{"name": "kind", "type": "text", "unit": "h"}], "unit is for a number field, and kind is text"),
     ([{"name": "hours", "type": "number", "options": ["1"]}], "options is for a text field"),
     ([{"name": "hours", "type": "number", "min": 5, "max": 1}], "min is larger than max"),

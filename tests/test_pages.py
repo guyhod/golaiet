@@ -269,11 +269,14 @@ def test_the_example_of_every_type_fills_a_component_once_its_names_are_put_in(n
     spent = Tracker.objects.create(slug="spent", title="Spent", kind="journal", brief="b", subject={"fields": [
         {"name": "amount", "type": "number"}, {"name": "what", "type": "text"}]})
     Observation.objects.create(tracker=spent, observed_at=now, summary="Paint.", payload={"amount": 12, "what": "paint"})
+    todo = Tracker.objects.create(slug="to-do", title="To do", kind="journal", brief="b", subject={"fields": [
+        {"name": "task", "type": "text"}, {"name": "done", "type": "bool"}, {"name": "due", "type": "date"}]})
+    Observation.objects.create(tracker=todo, observed_at=now, summary="Buy paint.", payload={"task": "Buy paint", "done": False})
     boat = Tracker.objects.create(slug="boat", title="Boat", kind="roadmap", brief="b", subject={})
     Assessment.objects.create(tracker=boat, reason="r", state={"level": "steady", "tracks": [
         {"stations": [{"id": "sand", "label": "Sand", "state": "current"}]}]})
     example = json.dumps(next(each["example"] for each in tools.list_component_types()["types"] if each["type"] == name))
-    for word, own in (("topic", "rate"), ("journal", "spent"), ("roadmap", "boat"), ("number", "amount"), ("text", "what")):
+    for word, own in (("tasks journal", "to-do"), ("topic", "rate"), ("journal", "spent"), ("roadmap", "boat"), ("number", "amount"), ("text", "what")):
         example = example.replace(f"<{word}>", own)
     assert "<" not in example
     tools.add_page("examples", "Examples")

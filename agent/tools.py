@@ -230,7 +230,7 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     kind: topic (a web-researched subject; also any number to follow over time, such as a rate or a price), country_risk (one country's war risk and peace score),
     stock (a listed company against a buy price), practice (a habit of Guy's, counted from his reports),
     roadmap (a lane of stations on his life map) or journal (anything else that is told and not looked up, each
-    entry with fields that you define: numbers, words, yes or no). subject: the kind's fields (topic: {"query": ..., "regions": [...]},
+    entry with fields that you define: numbers, words, yes or no, dates; a list of tasks is one). subject: the kind's fields (topic: {"query": ..., "regions": [...]},
     with "reading": the number to read on every run, in words, and "unit": its unit, when a number is to be followed;
     country_risk: {"iso3": "ISR"}, with "desk": ["security", "political_stability"] for a daily news desk on those
     lenses; stock: {"ticker": "CEG", "good_below": 170}; practice: {"color": "green" for days without something he
@@ -239,7 +239,8 @@ def create_tracker(slug: str, title: str, kind: str, subject: dict, brief: str, 
     red only};
     roadmap: {"short": a short name for the map}, all optional; journal: {"fields": [{"name": "hours", "type":
     "number", "label": the word on the screen in his language, "unit": "h", "min": 0, "max": 24}, {"name": "kind",
-    "type": "text", "options": the words it may be, when it is one of a few}, {"name": "alone", "type": "bool"}]},
+    "type": "text", "options": the words it may be, when it is one of a few}, {"name": "alone", "type": "bool"}, {"name": "day",
+    "type": "date"} (YYYY-MM-DD)]},
     where only name and type are needed and "required": true is for a field no entry makes sense without).
     brief: standing instructions in full sentences (for a stock: the thesis; for a practice or a journal: what counts as an
     event or an entry and how it is dated).
