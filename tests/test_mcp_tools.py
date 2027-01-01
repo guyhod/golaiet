@@ -55,7 +55,7 @@ def test_tools_list_keeps_names_docs_and_schemas():
                            "list_components", "add_component", "update_component", "remove_component",
                            "list_dashboard_versions", "restore_dashboard",
                            "create_reminder", "list_reminders", "update_reminder", "delete_reminder",
-                           "create_errand", "list_errands", "update_errand", "delete_errand"}
+                           "create_scheduled_task", "list_scheduled_tasks", "update_scheduled_task", "delete_scheduled_task"}
     assert "required" not in listed["set_focus"]["inputSchema"]
     assert listed["record_observation"]["inputSchema"]["required"] == ["slug", "observed_at", "source_url", "summary"]
     assert "ISO date" in listed["record_observation"]["description"]

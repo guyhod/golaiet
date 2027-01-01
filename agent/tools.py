@@ -813,7 +813,7 @@ def message_agent(name: str, text: str) -> dict:
 
 
 def _timed(kind: str, slug: str) -> Job:
-    """The reminder or the errand of that name."""
+    """The reminder or the scheduled task of that name."""
     found = Job.objects.filter(kind=kind, name=f"{kind}:{slug}").first()
     if found is None:
         raise ValueError(f"no {kind} is named {slug!r}; list_{kind}s has the names")
@@ -821,7 +821,7 @@ def _timed(kind: str, slug: str) -> Job:
 
 
 def _time_of(at: str | None, repeat: str | None) -> dict:
-    """The trigger and the schedule of a reminder's or an errand's time."""
+    """The trigger and the schedule of a reminder's or a scheduled task's time."""
     if bool(at) == bool(repeat):
         raise ValueError("give at for one time, or repeat for a repeating one, and not both")
     if repeat:
@@ -917,14 +917,14 @@ def delete_reminder(slug: str) -> dict:
     return _delete_timed(Job.Kind.REMINDER, slug)
 
 
-def _errand_time(at: str | None, repeat: str | None) -> dict:
+def _scheduled_task_time(at: str | None, repeat: str | None) -> dict:
     when = _time_of(at, repeat)
     if repeat and not when["schedule"].split()[0].isdigit():
-        raise ValueError("an errand runs once an hour at most, so the minute is one number")
+        raise ValueError("a scheduled task runs once an hour at most, so the minute is one number")
     return when
 
 
-def create_errand(slug: str, text: str, at: str | None = None, repeat: str | None = None) -> dict:
+def create_scheduled_task(slug: str, text: str, at: str | None = None, repeat: str | None = None) -> dict:
     """Have something done at a time the admin names, by a session of its own that thinks: "every morning go over my
     tasks and tell me where to start", "on Sunday look up what opens this week and compare it with my plans". The
     session reads the web and everything that is tracked, changes nothing, and writes one report. The report waits
@@ -933,24 +933,24 @@ def create_errand(slug: str, text: str, at: str | None = None, repeat: str | Non
     since the session sees nothing of this conversation: what to look at, what to find out, what the report says.
     at or repeat: as in create_reminder, once an hour at most. When he names no hour, ask.
     The result's next_at is when it runs: name it in the reply."""
-    return _create_timed(Job.Kind.ERRAND, "agent.flows.errand.run", slug, text, _errand_time(at, repeat))
+    return _create_timed(Job.Kind.SCHEDULED_TASK, "agent.flows.scheduled_task.run", slug, text, _scheduled_task_time(at, repeat))
 
 
-def list_errands() -> list[dict]:
-    """The admin's errands: the ones to come, and the one-time ones that ran in the last two days (next_at is empty).
+def list_scheduled_tasks() -> list[dict]:
+    """The admin's scheduled tasks: the ones to come, and the one-time ones that ran in the last two days (next_at is empty).
     repeat: the crontab of a repeating one. last_not_delivered: the last run failed, and it is not run again by itself."""
-    return _list_timed(Job.Kind.ERRAND)
+    return _list_timed(Job.Kind.SCHEDULED_TASK)
 
 
-def update_errand(slug: str, text: str | None = None, at: str | None = None, repeat: str | None = None) -> dict:
-    """Change what an errand does (text, which replaces the whole request) or its time (at or repeat, as in
-    create_errand). A one-time errand that ran runs again at the new time. Omitted fields are untouched."""
-    return _update_timed(Job.Kind.ERRAND, slug, text, _errand_time(at, repeat) if at or repeat else None)
+def update_scheduled_task(slug: str, text: str | None = None, at: str | None = None, repeat: str | None = None) -> dict:
+    """Change what a scheduled task does (text, which replaces the whole request) or its time (at or repeat, as in
+    create_scheduled_task). A one-time scheduled task that ran runs again at the new time. Omitted fields are untouched."""
+    return _update_timed(Job.Kind.SCHEDULED_TASK, slug, text, _scheduled_task_time(at, repeat) if at or repeat else None)
 
 
-def delete_errand(slug: str) -> dict:
-    """Remove an errand for good, when the admin asks for it."""
-    return _delete_timed(Job.Kind.ERRAND, slug)
+def delete_scheduled_task(slug: str) -> dict:
+    """Remove a scheduled task for good, when the admin asks for it."""
+    return _delete_timed(Job.Kind.SCHEDULED_TASK, slug)
 
 
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
@@ -958,4 +958,4 @@ ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observ
        describe_data, run_query, list_components, add_component, update_component, remove_component,
        list_dashboard_versions, restore_dashboard, request_component_type, request_change, add_note,
        message_agent, create_reminder, list_reminders, update_reminder, delete_reminder,
-       create_errand, list_errands, update_errand, delete_errand)
+       create_scheduled_task, list_scheduled_tasks, update_scheduled_task, delete_scheduled_task)
