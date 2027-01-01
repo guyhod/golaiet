@@ -57,7 +57,7 @@ style in `/Users/guyhod/Kruv/CLAUDE.md` apply here in full.
 - **Every change to a page or a component goes through `_change` of `agent/tools.py`**,
   which keeps the version before it (`core/versions.py`). A session that has the
   web never gets the tools that arrange the dashboard or query the rows, the
-  admin's own conversation excepted.
+  admin's own conversation excepted, and a scheduled task, which queries and arranges nothing (D55).
 - **What Golaiet says to the coding agent goes through `chat/coding_agent.py`**, which
   refuses an address, code and a life tracker's name: a component type or any
   other change to the code, in words. No other tool writes to that agent, and its
@@ -148,7 +148,7 @@ chat/        Conversation, Message, telegram.py (send + getUpdates), poller.py, 
              door.py (the MCP server other agents reach at /mcp), pairing.py (letting one in by a code the admin approves), signin.py (or by a sign-in through the browser), login.py (the limit on failed logins), callers.py (whose request it is), coding_agent.py (asking for a component type or another change to the code) and mcp_agents.py (their tokens, messages and the listener that answers),
              management/commands/agent_door.py and add_mcp_agent.py
 agent/       runner.py (CLI subprocess), session.py (a conversation's session: resumed, or opened again when the prompt or a tool changed), tools.py (the functions), prompts.py,
-             management/commands/mcp_tools.py (the tool server), flows/{reply,mcp_agent_reply,collect,assess,research,brief}.py,
+             management/commands/mcp_tools.py (the tool server), flows/{reply,mcp_agent_reply,collect,assess,research,brief,scheduled_task}.py,
              management/commands/replay.py (recorded messages through the reply flow, on a scratch database)
 api/         django-ninja API (health, trackers, the life board, alerts, focus + its SSE stream); it reads, and its one write is a ticked task
              access.py (who may read it: the admin site's users who may view trackers)

@@ -1,4 +1,4 @@
-"""The twenty-nine functions the agent may call. Registered as MCP
+"""The thirty-four functions the agent may call. Registered as MCP
 tools by `manage.py mcp_tools`; name, docstring and type hints become the tool
 name, description and schema the model sees. Each call is one short unit of
 ORM work; provenance (which run, which message) comes from the environment the
@@ -812,17 +812,18 @@ def message_agent(name: str, text: str) -> dict:
     return {"agent": agent.name, "message_id": written.pk, "last_seen_at": _local(agent.last_seen_at) if agent.last_seen_at else None}
 
 
-def _reminder(slug: str) -> Job:
-    found = Job.objects.filter(kind=Job.Kind.REMINDER, name=f"reminder:{slug}").first()
+def _timed(kind: str, slug: str) -> Job:
+    """The reminder or the scheduled task of that name."""
+    found = Job.objects.filter(kind=kind, name=f"{kind}:{slug}").first()
     if found is None:
-        raise ValueError(f"no reminder is named {slug!r}; list_reminders has the names")
+        raise ValueError(f"no {kind} is named {slug!r}; list_{kind}s has the names")
     return found
 
 
-def _reminder_time(at: str | None, repeat: str | None) -> dict:
-    """The job's trigger and schedule for a reminder's time."""
+def _time_of(at: str | None, repeat: str | None) -> dict:
+    """The trigger and the schedule of a reminder's or a scheduled task's time."""
     if bool(at) == bool(repeat):
-        raise ValueError("give at for one time, or repeat for a repeating reminder, and not both")
+        raise ValueError("give at for one time, or repeat for a repeating one, and not both")
     if repeat:
         return {"trigger": Job.Trigger.CRON, "schedule": crontab.check(repeat)}
     due = _parse_when(at, "at")
@@ -833,15 +834,58 @@ def _reminder_time(at: str | None, repeat: str | None) -> dict:
     return {"trigger": Job.Trigger.ONCE, "schedule": _local(due)}
 
 
-def _reminder_dict(job: Job) -> dict:
+def _timed_dict(job: Job) -> dict:
     once = job.trigger == Job.Trigger.ONCE
     return {
-        "slug": job.name.removeprefix("reminder:"), "text": job.params["text"],
+        "slug": job.name.removeprefix(f"{job.kind}:"), "text": job.params["text"],
         "repeat": None if once else job.schedule,
         "next_at": None if not job.enabled else job.schedule if once else _next_fire(job.schedule),
         "last_sent_at": _local(job.last_run) if job.last_run and job.last_status == JobRun.Status.DONE else None,
         "last_not_delivered": job.last_status == JobRun.Status.FAILED,
     }
+
+
+def _create_timed(kind: str, target: str, slug: str, text: str, when: dict) -> dict:
+    validate_slug(slug)
+    if not text.strip():
+        raise ValueError("text must not be empty")
+    name = f"{kind}:{slug}"
+    if Job.objects.filter(name=name, enabled=True).exists():
+        raise ValueError(f"{kind} {slug!r} already exists; use update_{kind}, or another slug")
+    Job.objects.filter(name=name).delete()   # a one-time one that was sent
+    return _timed_dict(Job.objects.create(name=name, kind=kind, params={"text": text.strip()}, target=target, **when))
+
+
+def _list_timed(kind: str) -> list[dict]:
+    recent = Job.objects.filter(kind=kind).exclude(enabled=False, last_run__lt=timezone.now() - timedelta(days=2))
+    return [_timed_dict(job) for job in recent.order_by("name")]
+
+
+def _update_timed(kind: str, slug: str, text: str | None, when: dict | None) -> dict:
+    job = _timed(kind, slug)
+    changes = {}
+    if text is not None:
+        if not text.strip():
+            raise ValueError("text must not be empty")
+        changes["params"] = {"text": text.strip()}
+    if when:
+        # next_run_time is emptied: a scheduler that starts before its next sync would take up the old time from it.
+        # last_status too: the one that did not land gives way to the new time.
+        changes.update(when, enabled=True, next_run_time=None, last_status="")
+    elif not job.enabled:
+        raise ValueError(f"{kind} {slug!r} was already sent; give it a new time")
+    if not changes:
+        raise ValueError("nothing to change: give text, at or repeat")
+    Job.objects.filter(pk=job.pk).update(**changes)
+    job.refresh_from_db()
+    return _timed_dict(job)
+
+
+def _delete_timed(kind: str, slug: str) -> dict:
+    job = _timed(kind, slug)
+    removed = _timed_dict(job)
+    job.delete()
+    return {"deleted": removed["slug"], "text": removed["text"]}
 
 
 def create_reminder(slug: str, text: str, at: str | None = None, repeat: str | None = None) -> dict:
@@ -852,58 +896,66 @@ def create_reminder(slug: str, text: str, at: str | None = None, repeat: str | N
     or repeat, a crontab in his time zone, 'minute hour day-of-month month day-of-week', with the days by name,
     separated by commas ('0 20 * * *' every evening, '30 9 * * sun,tue'). When he names no hour, ask.
     The result's next_at is when it goes out: name it in the reply."""
-    validate_slug(slug)
-    if not text.strip():
-        raise ValueError("text must not be empty")
-    when = _reminder_time(at, repeat)
-    name = f"reminder:{slug}"
-    if Job.objects.filter(name=name, enabled=True).exists():
-        raise ValueError(f"reminder {slug!r} already exists; use update_reminder, or another slug")
-    Job.objects.filter(name=name).delete()   # a one-time reminder that was sent
-    return _reminder_dict(Job.objects.create(name=name, kind=Job.Kind.REMINDER, params={"text": text.strip()},
-                                             target="scheduler.scripts.reminder.run", **when))
+    return _create_timed(Job.Kind.REMINDER, "scheduler.scripts.reminder.run", slug, text, _time_of(at, repeat))
 
 
 def list_reminders() -> list[dict]:
     """The admin's reminders: the ones to come, and the one-time ones sent in the last two days (next_at is
     empty). repeat: the crontab of a repeating one. last_not_delivered: it did not land and is being sent again."""
-    recent = Job.objects.filter(kind=Job.Kind.REMINDER).exclude(enabled=False, last_run__lt=timezone.now() - timedelta(days=2))
-    return [_reminder_dict(job) for job in recent.order_by("name")]
+    return _list_timed(Job.Kind.REMINDER)
 
 
 def update_reminder(slug: str, text: str | None = None, at: str | None = None, repeat: str | None = None) -> dict:
     """Change a reminder's text, or its time: at or repeat as in create_reminder, and either replaces the time it
     had. A one-time reminder that was sent goes out again at the new time ("remind me again in an hour").
     Omitted fields are untouched."""
-    job = _reminder(slug)
-    changes = {}
-    if text is not None:
-        if not text.strip():
-            raise ValueError("text must not be empty")
-        changes["params"] = {"text": text.strip()}
-    if at or repeat:
-        # next_run_time is emptied: a scheduler that starts before its next sync would take up the old time from it.
-        # last_status too: the one that did not land gives way to the new time.
-        changes.update(_reminder_time(at, repeat), enabled=True, next_run_time=None, last_status="")
-    elif not job.enabled:
-        raise ValueError(f"reminder {slug!r} was already sent; give it a new time")
-    if not changes:
-        raise ValueError("nothing to change: give text, at or repeat")
-    Job.objects.filter(pk=job.pk).update(**changes)
-    job.refresh_from_db()
-    return _reminder_dict(job)
+    return _update_timed(Job.Kind.REMINDER, slug, text, _time_of(at, repeat) if at or repeat else None)
 
 
 def delete_reminder(slug: str) -> dict:
     """Remove a reminder for good, when the admin asks for it."""
-    job = _reminder(slug)
-    removed = _reminder_dict(job)
-    job.delete()
-    return {"deleted": removed["slug"], "text": removed["text"]}
+    return _delete_timed(Job.Kind.REMINDER, slug)
+
+
+def _scheduled_task_time(at: str | None, repeat: str | None) -> dict:
+    when = _time_of(at, repeat)
+    if repeat and not when["schedule"].split()[0].isdigit():
+        raise ValueError("a scheduled task runs once an hour at most, so the minute is one number")
+    return when
+
+
+def create_scheduled_task(slug: str, text: str, at: str | None = None, repeat: str | None = None) -> dict:
+    """Have something done at a time the admin names, by a session of its own that thinks: "every morning go over my
+    tasks and tell me where to start", "on Sunday look up what opens this week and compare it with my plans". The
+    session reads the web and everything that is tracked, changes nothing, and writes one report. The report waits
+    with the agent he talks through (with no such agent it goes to Telegram).
+    slug: short, lowercase, hyphens (morning-plan). text: the whole request, complete in itself and in his language,
+    since the session sees nothing of this conversation: what to look at, what to find out, what the report says.
+    at or repeat: as in create_reminder, once an hour at most. When he names no hour, ask.
+    The result's next_at is when it runs: name it in the reply."""
+    return _create_timed(Job.Kind.SCHEDULED_TASK, "agent.flows.scheduled_task.run", slug, text, _scheduled_task_time(at, repeat))
+
+
+def list_scheduled_tasks() -> list[dict]:
+    """The admin's scheduled tasks: the ones to come, and the one-time ones that ran in the last two days (next_at is empty).
+    repeat: the crontab of a repeating one. last_not_delivered: the last run failed, and it is not run again by itself."""
+    return _list_timed(Job.Kind.SCHEDULED_TASK)
+
+
+def update_scheduled_task(slug: str, text: str | None = None, at: str | None = None, repeat: str | None = None) -> dict:
+    """Change what a scheduled task does (text, which replaces the whole request) or its time (at or repeat, as in
+    create_scheduled_task). A one-time scheduled task that ran runs again at the new time. Omitted fields are untouched."""
+    return _update_timed(Job.Kind.SCHEDULED_TASK, slug, text, _scheduled_task_time(at, repeat) if at or repeat else None)
+
+
+def delete_scheduled_task(slug: str) -> dict:
+    """Remove a scheduled task for good, when the admin asks for it."""
+    return _delete_timed(Job.Kind.SCHEDULED_TASK, slug)
 
 
 ALL = (list_trackers, get_tracker, create_tracker, update_tracker, record_observation, search_observations,
        record_assessment, raise_alert, set_focus, list_pages, add_page, update_page, remove_page, list_component_types,
        describe_data, run_query, list_components, add_component, update_component, remove_component,
        list_dashboard_versions, restore_dashboard, request_component_type, request_change, add_note,
-       message_agent, create_reminder, list_reminders, update_reminder, delete_reminder)
+       message_agent, create_reminder, list_reminders, update_reminder, delete_reminder,
+       create_scheduled_task, list_scheduled_tasks, update_scheduled_task, delete_scheduled_task)

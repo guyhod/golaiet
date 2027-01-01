@@ -22,6 +22,7 @@ class Job(models.Model):
         HEARTBEAT = "heartbeat"  # liveness record
         BACKUP = "backup"        # the nightly dump of the database
         REMINDER = "reminder"    # a text the admin asked to be sent at a time
+        SCHEDULED_TASK = "scheduled_task"   # something he asked to have done at a time, by a session
 
     class Trigger(models.TextChoices):
         INTERVAL = "interval"
@@ -30,7 +31,7 @@ class Job(models.Model):
         MANUAL = "manual"        # never scheduled; executed off-schedule by code (the reply job, per message)
 
     name = models.CharField(max_length=200, unique=True, help_text="e.g. collect:vram-supply, heartbeat")
-    kind = models.CharField(max_length=10, choices=Kind.choices)
+    kind = models.CharField(max_length=20, choices=Kind.choices)
     tracker = models.ForeignKey("core.Tracker", null=True, blank=True, on_delete=models.CASCADE, related_name="jobs")
     enabled = models.BooleanField(default=True)
     trigger = models.CharField(max_length=10, choices=Trigger.choices, default=Trigger.CRON)
