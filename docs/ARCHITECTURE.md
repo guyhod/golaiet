@@ -310,6 +310,7 @@ agent ──POST /mcp, its token──▶ door: read_messages ─▶ every messa
 | `list_dashboard_versions()`, `restore_dashboard(version)` | what was changed on the pages, by whom and why; and every page and component as it was before one change |
 | `search_observations(query, slug?, since?)` | full-text over summaries |
 | `create_reminder(slug, text, at?, repeat?)` | a text sent to the admin at one time, or repeating by a crontab; `list_reminders()`, `update_reminder(…)` and `delete_reminder(slug)` beside it |
+| `create_errand(slug, text, at?, repeat?)` | something a session does at a time, and reports; `list_errands()`, `update_errand(…)` and `delete_errand(slug)` beside it |
 | `request_component_type(name, draws, config?, needs?, takes?)` | asks the coding agent for a type that no component has; an address, code or a life tracker's name is refused |
 | `request_change(now, wanted)` | asks the coding agent for any change to Golaiet's code (a fix, an ability, a feature, behaviour, looks), when the admin asks; refused what a component type is, and in a scheduled run |
 | `message_agent(name, text)` | leaves a message with another agent, for it to collect; only in the admin's own conversations, and never to the coding agent |
@@ -327,6 +328,17 @@ land is sent again by the heartbeat. A one-time reminder runs however late
 the scheduler is and is switched off after it. Reminders and the sync have
 threads of their own, so that sessions that fill the others do not hold them.
 
+An errand is a `job` row of kind `errand`, with its request in `params`.
+`agent/flows/errand.py` opens a fresh session for it, with the web tools and
+five that read (`list_trackers`, `get_tracker`, `search_observations`,
+`describe_data`, `run_query`); nothing it has changes a row. The flow, and not
+the session, leaves the report with the agent the admin talks through, under a
+line that says it is no instruction; with no such agent it goes to Telegram.
+It is the one scheduled session that has both the web and the rows (D55): that
+it carries no data out rests on its system prompt, which also sends a request
+to do so back in the report, for advice. A failed one is announced and waits
+for its next time. A one-time errand is switched off before its session opens.
+
 Reply sessions get all tools plus WebSearch/WebFetch. The Friday brief runs
 on the same session with the three read tools only (`list_trackers`,
 `get_tracker`, `search_observations`) and no built-in tool: it asks, and
@@ -336,7 +348,8 @@ only `record_observation` plus the web tools. Assess sessions get
 and query the rows (`DASHBOARD_TOOLS` in `agent/flows/assess.py`), and no
 built-in tool at all (`--tools ""`, probed 2026-10-10: the MCP tools stay).
 They are the only scheduled sessions that may arrange it: a session that reads
-the web and the rows could be talked by a page into carrying the rows out.
+the web and the rows could be talked by a page into carrying the rows out (an
+errand has both, by the admin's decision, and arranges nothing).
 There the tools ask for a reason (`why`) and refuse to remove a page, or a
 component that no scheduled run added. No session has Bash or the
 file tools at all (`--tools` narrows the built-ins; MCP tools are unaffected).
@@ -368,7 +381,7 @@ goes through the Django ORM, in whichever process it happens.
 
 The MCP server is not a wrapper around Django. It **is** a Django process,
 the same code and settings as `web` and `scheduler`, whose only job is to
-expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries, twenty-eight with the versions, twenty-nine with `request_component_type`, thirty with `request_change`) to the CLI over a pipe.
+expose the agent's functions (six in Phase 0, nine by Phase 1, ten since Phase 4, eleven with `message_agent`, fifteen with the reminders, twenty-four with the pages and components, twenty-six with the queries, twenty-eight with the versions, twenty-nine with `request_component_type`, thirty with `request_change`, thirty-four with the errands) to the CLI over a pipe.
 
 ```
 Guy ──Telegram──▶ scheduler.poller ─▶ Message(in) + Job(reply)   [ORM → Postgres]

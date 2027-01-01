@@ -22,6 +22,7 @@ class Job(models.Model):
         HEARTBEAT = "heartbeat"  # liveness record
         BACKUP = "backup"        # the nightly dump of the database
         REMINDER = "reminder"    # a text the admin asked to be sent at a time
+        ERRAND = "errand"        # something he asked to have done at a time, by a session
 
     class Trigger(models.TextChoices):
         INTERVAL = "interval"
