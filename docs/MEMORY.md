@@ -305,7 +305,20 @@ until the thoughts are in order.
 3. Does work enter the map with its content, or as one subject without
    detail?
 4. May layer 1 stay as it is built, with replacing widened to every kind
-   of observation?
+   of observation? And where does the pointer live? Three ways to ask
+   "which pieces are current":
+   - Today: `Observation.objects.counted()`, a subquery over a number
+     kept inside the JSON payload. Nothing in the database guards that
+     number, and it gets slow at hundreds of thousands of rows.
+   - The admin's sketch: the old row points at the new one, so
+     `filter(point_to__isnull=True)`. The simplest and fastest query. It
+     writes one field of the old row, once.
+   - A real foreign key `replaces` on the new row, with the reverse name
+     `replaced_by`: `filter(replaced_by__isnull=True)`. The same one-line
+     query, and the old row is never touched.
+
+   The second and the third are both good. Either is a change to the
+   schema.
 5. Where is the home of layer 2: Golaiet's database with a one-time
    import of what the admin keeps elsewhere, or the admin's notes as the
    source that Golaiet reads?
