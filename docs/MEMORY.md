@@ -181,6 +181,27 @@ of" and "feeds" between domains, and a tab is one way to draw a domain.
 Built on tabs it gives a graph of screens. Built on the data it gives a
 graph of knowledge that tabs, memory and the agent's answers all read.
 
+The chain of the admin's example, as relations:
+
+```
+ Stocks ── feeds ──▶ Finance ── part of ──▶ Life
+```
+
+How the dashboard would show it, in both directions:
+
+- **From the map to the screen.** The page of a domain shows one
+  component for each thing directly under it or feeding it. The Life page
+  shows a Finance component; the Finance page shows a Stocks component. A
+  component that stands for a whole page opens that page when it is
+  pressed, so the screen can be walked along the relations.
+- **From the screen to the map.** When the admin asks to put a Stocks
+  widget on the Finance page, that is also a statement about the world:
+  stocks feed finance. Golaiet would record the relation and not only
+  place the widget, so the agent and the memory know it too.
+
+Not worked out: which component stands for a page inside its parent (one
+number, a short list, a small chart), and who picks it.
+
 Two facts from the code stand in the way:
 
 - A `Component` belongs to exactly one `Page`.
